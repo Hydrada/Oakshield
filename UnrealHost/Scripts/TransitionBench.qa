@@ -1,0 +1,30 @@
+# Region Transition & Teardown GC Timing Benchmark (Separate from Warmed Steady-State PerfGate)
+# Measures exact covered vs visible transition teardown, GC mark-sweep, incremental purge slices,
+# asset load time, and first 5 visible post-load frames across 3 region transitions.
+
+waitworld 45
+wait 3.0
+state trans_start_bowerlake 0
+
+# Transition 1: BowerLake -> BWSMarket
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 2.5
+waitlevel BWSMarket 100
+wait 4.0
+state trans_arrived_bwsmarket 0
+
+# Transition 2: BWSMarket -> BWSSlums
+lua Debug.LoadLevel("Albion","BWSSlums","PlayerStart",0)
+wait 2.5
+waitlevel BWSSlums 100
+wait 4.0
+state trans_arrived_bwsslums 0
+
+# Transition 3: BWSSlums -> BowerLake (return)
+lua Debug.LoadLevel("Albion","BowerLake","PlayerStart",0)
+wait 2.5
+waitlevel BowerLake 100
+wait 4.0
+state trans_returned_bowerlake 0
+
+quit

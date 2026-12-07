@@ -1,0 +1,7 @@
+# Lists hud.bgf node names/images for a substring (diagnostics). Disposable profile only.
+waitworld 45
+wait 4.0
+bgfnames button
+bgfnames extend
+bgfnames back
+quit

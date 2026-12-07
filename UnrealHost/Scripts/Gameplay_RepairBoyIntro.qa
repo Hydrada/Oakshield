@@ -1,0 +1,31 @@
+# Opt-in prelude for the frozen after-prologue save, executed on an isolated copy.
+waitlevel BowerLake 55
+wait 3
+lua local h=GetPlayerHero(); local q=QuestManager.GetQuestInstanceWithName("QC060_NewBeginning"); local p=h:GetPosition(); if IsLevelLoaded("BowerLake") and q and q.ClearScriptRules and QuestTracker.IsCompleted(h,"QC010_Childhood") and Player.IsCutsceneInEffect(h) and not GUI.IsFullCutscenePlaying() and math.abs(p:GetX()-86.39)<0.5 and math.abs(p:GetY()-159.85)<0.5 and math.abs(p:GetZ()-47.57)<0.5 then Player.StopScriptControlMode(h); q:ClearScriptRules(); Refii.notice("BOY_INTRO_REPAIR_APPLIED") end
+wait 1
+state movement_before 0
+shot movement-before.png
+walkto 86.5 168.0 10 1.5
+state movement_after 0
+walkto 81.0 172.0 10 1.5
+state movement_reverse 0
+walkto 72.0 175.0 12 1.5
+walkto 61.1 176.0 12 1.1
+spriteslog
+kbm 0.35 Tab
+wait 6
+kbm 0.25 E
+wait 2
+kbm 0.25 E
+wait 2
+kbm 0.25 E
+wait 2
+state movement_side 0
+shot movement-after.png
+wait 1
+hold 0.2 btn=Start
+wait 1.5
+pausesave
+wait 5
+state saved 0
+quit

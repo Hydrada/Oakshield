@@ -1,0 +1,14 @@
+# QuestTomb_Reload.qa - restart from the QuestTomb_Save profile: level, hero position and the quest objective banner must persist.
+waitworld 45
+wait 3.0
+state reloaded 0
+shot reloaded.png
+lua local q=QuestManager.GetQuestInstanceWithName("QC060_NewBeginning"); Refii.notice("RELOAD_QC060="..tostring(q~=nil))
+wait 1.0
+hold 0.20 btn=Start
+wait 1.4
+state reload_pause 0
+shot reload-pause-root.png
+hold 0.20 btn=Start
+wait 1.0
+quit

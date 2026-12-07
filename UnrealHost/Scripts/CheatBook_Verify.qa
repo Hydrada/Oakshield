@@ -1,0 +1,27 @@
+# Verify Cheat Menu layout and navigation on an isolated adult profile. No grants.
+waitworld 45
+wait 3.0
+kbm 0.25 Escape
+wait 1.0
+cheatopen
+wait 0.8
+cheatlist
+shot 01-cheat-book.png
+# The root initially highlights Experience. Move down to Gold and open it.
+kbm 0.15 S
+wait 0.25
+kbm 0.15 E
+wait 0.8
+cheatlist
+shot 02-cheat-gold-submenu.png
+wheel -1
+wait 0.3
+shot 03-cheat-scrolled.png
+kbm 0.15 Escape
+wait 0.5
+cheatlist
+kbm 0.15 Escape
+wait 0.5
+cheatlist
+shot 04-return-to-pause.png
+quit

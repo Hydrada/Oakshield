@@ -1,0 +1,52 @@
+# Discovery probe in Bowerstone Market (disposable AdultImport clone)
+# Finds real shopkeepers, property signs (BuildingSaleSign), guards, and spells,
+# and tests normal gameplay entry via PC keys (E, Ctrl, Esc).
+
+waitworld 45
+wait 2.0
+
+# Load Bowerstone Market daytime 12:00
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 3.0
+waitlevel BWSMarket 100
+wait 2.5
+lua Timing.SetTimeOfDay(12.0)
+wait 1.0
+
+# Place Hero in Bowerstone Market Square
+lua local h=Refii.hero() if h then Refii.set_position(h, 114.3, 261.9, 41.0) Refii.set_facing(h, 0.0, 1.0, 0.0) end
+wait 2.0
+
+# Inspect nearby shopkeepers, BuildingSaleSigns, guards, hero gold & spells
+lua local h=Refii.hero(); if h then local hx,hy,hz=Refii.position(h); Refii.notice("PROBE hero gold="..tostring(Refii.gold(h)).." pos="..string.format("%.1f,%.1f,%.1f",hx,hy,hz)); local sp=Refii.spells_known(h); local spStr=""; if type(sp)=="table" then for k,v in pairs(sp) do spStr=spStr..tostring(k).."="..tostring(v).."," end end; Refii.notice("PROBE spells="..spStr) end
+wait 0.4
+
+lua local h=Refii.hero(); if h then local list=Refii.near(h, 80.0); local shops,signs,guards=0,0,0; for _,e in ipairs(list or {}) do local n=tostring(Refii.name(e) or ""); local d=tostring(Refii.definition(e) or ""); local ex,ey,ez=Refii.position(e); if (n:find("Shop") or n:find("Trader") or n:find("Stylist") or n:find("Blacksmith") or n:find("Tailor") or n:find("Potion") or n:find("Book") or n:find("Furniture") or n:find("Vendor") or d:find("Shop") or d:find("Trader")) and shops<8 then shops=shops+1; Refii.notice("SHOP "..shops..": name="..n.." def="..d.." pos="..string.format("%.2f,%.2f,%.2f",ex or 0,ey or 0,ez or 0)) end; if (n:find("Sign") or d:find("SaleSign") or d:find("Sign")) and signs<8 then signs=signs+1; Refii.notice("SIGN "..signs..": name="..n.." def="..d.." pos="..string.format("%.2f,%.2f,%.2f",ex or 0,ey or 0,ez or 0)) end; if (n:find("Guard") or d:find("Guard")) and guards<5 then guards=guards+1; Refii.notice("GUARD "..guards..": name="..n.." def="..d.." pos="..string.format("%.2f,%.2f,%.2f",ex or 0,ey or 0,ez or 0)) end end; Refii.notice("COUNTS total="..tostring(#(list or {})).." shops="..shops.." signs="..signs.." guards="..guards) end
+wait 1.0
+
+# Also dump BuildingSaleSign / Shop / Guard via Search/Debug if Refii.near missed non-living props
+lua local h=Refii.hero(); if h then local all=ScriptFunction.FindAllOfType(EEntityType.ENTITY_TYPE_BUILDING) or {}; Refii.notice("BUILDINGS count="..tostring(#all)) end
+wait 0.5
+
+# Check Quick Spell Wheel via Ctrl hold right now
+kbm 1.2 LeftControl
+wait 0.4
+state after_ctrl_wheel 0
+shot 01-market-ctrl-check.png
+
+# Check Abilities -> Assign Spells in Pause Menu
+kbm 0.25 Escape
+wait 1.2
+pausetab 3
+wait 1.2
+menurows
+state pause_abilities 0
+shot 02-pause-abilities.png
+hold 0.25 btn=Start
+wait 0.8
+
+# Dump hud.bgf WorldIcon & SpellAssigning nodes for exact paths
+bgfnames WorldIcon
+bgfnames SpellAssigning
+
+quit

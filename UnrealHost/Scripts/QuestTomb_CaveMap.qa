@@ -1,0 +1,17 @@
+# QuestTomb_CaveMap.qa - same entry as QuestTomb_Drive, then list the named quest entities of Thag's Cave and the active quest flags.
+waitworld 45
+wait 1.5
+lua local h=Refii.hero(); Refii.set_position(h, 205.5, 203.5, 24.0); Refii.set_facing(h, 0.76, 0.65, 0.0)
+wait 2.0
+kbm 2.6 W
+wait 0.8
+kbm 5.0 Tab
+wait 0.5
+kbm 2.0 W
+waitlevel Caves\BowerLake\ThagsCave 60
+wait 6.0
+lua local h=Refii.hero(); local x,y,z=Refii.position(h); Refii.notice(string.format("CAVE_HERO %.1f,%.1f,%.1f", x,y,z)); local n=0; local list=Refii.near(x,y,z,120.0,true) or {}; for _,e in ipairs(list) do local nm=tostring(Refii.name(e) or ""); if nm:find("QC") or nm:find("Marker") or nm:find("Trigger") or nm:find("Door") or nm:find("Exit") then n=n+1; if n<=60 then local px,py,pz=Refii.position(e); Refii.notice(string.format("CAVE_E %d %s @ %.1f,%.1f,%.1f", n, nm, px,py,pz)) end end end; Refii.notice("CAVE_E_TOTAL="..n)
+wait 1.0
+lua for _,qn in ipairs({"QC060_NewBeginning","QC065_Roadblock","QC070_ThagsCave","QC070_Guild","QC075_Guild"}) do local q=QuestManager.GetQuestInstanceWithName(qn); Refii.notice("Q "..qn.."="..tostring(q~=nil)) end
+wait 1.0
+quit

@@ -1,0 +1,162 @@
+# UiParity_Verify.qa - Apples-to-apples Before/After UI parity capture suite (Disposable Profile)
+# Covers FrontEnd (auto 00a/00b/00c), HUD (idle, 50% HP, wheel), Pause Root, World Map,
+# Abilities, Items (Page 1 & 2), Weapons, Clothing, Logbook, Options (Game/Audio/Video), and Resume.
+
+waitworld 45
+wait 3.0
+
+# 1. HUD idle at full health (no telemetry bar, stock HUD)
+state hud_idle 0
+shot 01-hud-idle.png
+
+# 2. HUD damaged to 50% HP (verify PlayerHealth bar scales to ~50%!)
+lua local h=Refii.hero(); Refii.modify_health(h, -350, 0)
+wait 1.8
+state hud_hurt_50pct 0
+shot 02-hud-hurt-50pct.png
+lua local h=Refii.hero(); Refii.set_health(h, 700)
+wait 1.0
+
+# 3. Expression Wheel (PC Q key)
+feaction QuickWheel:open
+wait 1.0
+shot 03-hud-wheel.png
+feaction QuickWheel:release
+wait 0.3
+feaction QuickWheel:close
+wait 1.0
+
+# 4. Pause Root via PC Escape key + Down navigation
+kbm 0.25 Escape
+wait 1.2
+state pause_root 0
+shot 04-pause-root.png
+
+kbm 0.15 Down
+wait 0.4
+kbm 0.15 Down
+wait 0.4
+state pause_root_nav 0
+shot 05-pause-root-nav.png
+
+# 5. World Map / Quests (root folder + Quests + Regions)
+pausetab 2
+wait 1.4
+state pause_worldmap_root 0
+shot 06-worldmap-root.png
+
+pauseclick Regions
+wait 1.0
+state pause_worldmap_regions 0
+shot 07-worldmap-region.png
+pauseback
+wait 0.6
+
+pauseclick Quests
+wait 1.0
+state pause_worldmap_quests 0
+shot 08-worldmap-quests.png
+pauseback
+wait 0.6
+
+# 6. Abilities (root category folder + Strength ability detail + Page2)
+pausetab 3
+wait 1.4
+state pause_abilities_root 0
+shot 09-abilities-root.png
+
+pauseclick Strength
+wait 1.0
+state pause_abilities_strength 0
+shot 10-abilities-detail.png
+
+kbm 0.15 D
+wait 0.5
+shot 10b-abilities-page2.png
+pauseback
+wait 0.6
+
+# 7. Items (root folder + Food/Potions/Misc item detail + Page2)
+pausetab 4
+wait 1.4
+state pause_items_root 0
+shot 11-items-root.png
+
+kbm 0.15 E
+wait 1.0
+state pause_items_detail 0
+shot 11b-items-detail.png
+
+kbm 0.15 D
+wait 0.5
+shot 11c-items-page2.png
+pauseback
+wait 0.6
+
+# 8. Weapons (enter Melee/Ranged -> 3D preview + stats)
+pausetab 5
+wait 1.4
+kbm 0.15 E
+wait 1.0
+state pause_weapons_detail 0
+shot 12-weapons-detail.png
+pauseback
+wait 0.6
+
+# 9. Clothing (enter folder -> 3D preview + stats)
+pausetab 6
+wait 1.4
+kbm 0.15 E
+wait 1.0
+state pause_clothing_detail 0
+shot 13-clothing-detail.png
+pauseback
+wait 0.6
+
+# 10. Logbook (root + Personality -> Alignment + Help)
+pausetab 7
+wait 1.4
+state pause_logbook_root 0
+shot 14-logbook-root.png
+
+pauseclick Personality
+wait 1.0
+state pause_logbook_personality 0
+shot 14b-logbook-morality.png
+pauseback
+wait 0.6
+
+pauseclick Help
+wait 1.0
+state pause_logbook_help 0
+shot 14c-logbook-help.png
+pauseback
+wait 0.6
+
+# 11. Options (Game, Audio active row highlight, Video)
+pausetab 8
+wait 1.4
+state pause_options_game 0
+shot 15-options-game.png
+
+pauseclick Audio
+wait 1.0
+state pause_options_audio 0
+shot 16-options-audio.png
+
+optaction cancel
+wait 0.6
+pauseclick Video
+wait 1.0
+state pause_options_video 0
+shot 17-options-video.png
+optaction cancel
+wait 0.6
+
+# 12. Resume back to world via PC Tab key
+kbm 0.25 Tab
+wait 1.2
+state resumed_world 0
+shot 18-resumed-world.png
+
+quit

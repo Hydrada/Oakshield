@@ -1,0 +1,175 @@
+# TownParity_Verify.qa — End-to-end Fable II stock-parity verification in Bowerstone Market
+# Verifies normal PC entry & live transactions for:
+#   1) Quick Spell Wheel (Ctrl / RT)
+#   2) Abilities + Spell Selector blade (Page4) + live spell slot reassignment
+#   3) Real Estate (realestatescreen.bgf) + Page 1/2 flip + live Buy + Owned view
+#   4) Shop (shopscreen.bgf) + FrontPage / item view + live Buy transaction
+#   5) Crime (crimescreen.bgf) + Safety Off via Expression Wheel + Guard Arrest + Pay Fine
+
+waitworld 45
+wait 1.5
+
+# Travel to Bowerstone Market (midday)
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 2.5
+waitlevel BWSMarket 100
+wait 2.0
+lua Timing.SetTimeOfDay(12.0)
+wait 1.0
+
+# Baseline Hero gold & assigned spells
+lua local g=Money.Get(GetPlayerHero()); local s={}; for i=0,4 do s[i+1]=tostring(Refii.spell_in_slot(1,i)) end; Refii.notice("PARITY_INIT gold="..tostring(g).." spells=["..table.concat(s,",").."]")
+
+# ============================================================================
+# 1. Quick Spell Wheel (Ctrl / RT held) — authentic hud.bgf SpellAssigning
+# ============================================================================
+hold 1.8 rt=255 shot=01-quick-spell-wheel.png shot_at=0.9 state_at=0.8
+wait 0.4
+
+# ============================================================================
+# 2. Abilities Menu (Tab 3) + Spell Selector blade (Page4) + live spell assignment
+# ============================================================================
+kbm 0.25 Escape
+wait 1.0
+pausetab 3
+wait 1.0
+menurows
+shot 02a-abilities-root.png
+
+# Highlight Spell Selector (row 3) — verify short list stays cleanly below header pill
+kbm 0.15 S
+wait 0.25
+kbm 0.15 S
+wait 0.25
+kbm 0.15 S
+wait 0.4
+shot 02b-abilities-assign-hover.png
+
+# Open Spell Selector blade (Page4) via [E]
+kbm 0.20 E
+wait 0.9
+state abilities_blade_open 0
+shot 02c-abilities-spell-blade.png
+
+# Assign next spell on slot 0 ([D]), move up to slot 1 ([W]), assign next spell ([D],[D])
+kbm 0.15 D
+wait 0.4
+kbm 0.15 W
+wait 0.4
+kbm 0.15 D
+wait 0.4
+kbm 0.15 D
+wait 0.5
+shot 02d-abilities-spell-assigned.png
+lua local s={}; for i=0,4 do s[i+1]=tostring(Refii.spell_in_slot(1,i)) end; Refii.notice("PARITY_SPELLS_AFTER=["..table.concat(s,",").."]")
+
+# Close Spell Selector blade ([C]), then close Pause back to world ([Tab])
+kbm 0.20 C
+wait 0.6
+hold 0.25 btn=Start
+wait 1.0
+
+# ============================================================================
+# 3. Real Estate (realestatescreen.bgf) — normal PC [E] entry, page flip, Buy, Owned view
+# ============================================================================
+lua local h=Refii.hero(); if h then local list=Refii.near(114.3,261.9,41.0,120.0,false); for _,e in ipairs(list or {}) do local n=tostring(Refii.name(e) or ""); if n:find("BuildingSaleSign") then local sx,sy,sz=Refii.position(e); Refii.set_position(h, sx+1.2, sy, sz-1.0); Refii.set_facing(h, -1.0, 0.0, 0.0); Refii.notice("PARITY_ESTATE_BEFORE gold="..tostring(Money.Get(GetPlayerHero())).." sign="..n); break end end end
+wait 1.0
+spriteslog
+shot 03a-estate-world-prompt.png
+
+# Enter Real Estate via normal PC [E]
+kbm 0.35 Tab
+wait 1.2
+state estate_open 0
+menurows
+shot 03b-estate-page1.png
+
+# Flip to Page 2 (2/2 Address/History) via [D]
+kbm 0.15 D
+wait 0.4
+shot 03c-estate-page2.png
+
+# Flip back to Page 1 via [A], then Buy via ONE [E] press (commits immediately & closes)
+kbm 0.15 A
+wait 0.3
+kbm 0.30 E
+wait 1.2
+state estate_after_buy 0
+lua Refii.notice("PARITY_ESTATE_AFTER_BUY gold="..tostring(Money.Get(GetPlayerHero())))
+shot 03d-estate-after-buy.png
+
+# Re-open owned property via [E] to verify clean Owned menu (no stale Buy, no duplicates, no Bonuses placeholder)
+kbm 0.35 Tab
+wait 1.0
+state estate_owned_open 0
+menurows
+shot 03e-estate-owned.png
+
+# Exit Real Estate cleanly via ONE [C] press back to gameplay
+kbm 0.25 C
+wait 1.0
+state estate_closed 0
+
+# ============================================================================
+# 4. Shop (shopscreen.bgf) — approach active Market Stall / Jeweller / Shopkeeper via [E]
+# ============================================================================
+lua local h=Refii.hero(); if h then local all=Refii.near(125.0,279.0,40.0,30.0,false); local sx,sy,sz; for _,e in ipairs(all or {}) do local n=tostring(Refii.name(e) or ""); if n:find("MarketStall") then sx,sy,sz=Refii.position(e); Refii.notice("PARITY_STALL "..n.." pos="..string.format("%.2f,%.2f,%.2f",sx,sy,sz)); break end end; if sx then local npcs=Refii.near(sx,sy,sz,8.0,true); for _,e in ipairs(npcs or {}) do local n=tostring(Refii.name(e) or ""); if n:find("StallVendor") then local vx,vy,vz=Refii.position(e); local dx=sx-vx; local dy=sy-vy; local len=math.sqrt(dx*dx+dy*dy); if len<0.1 then dx=1; dy=0; len=1 end; local hx=sx+(dx/len)*1.2; local hy=sy+(dy/len)*1.2; Refii.set_position(h, hx, hy, vz); Refii.set_facing(h, -dx/len, -dy/len, 0.0); Refii.notice("PARITY_SHOP_TARGET1 "..n.." goldBefore="..tostring(Money.Get(GetPlayerHero()))); break end end end end
+wait 1.2
+spriteslog
+shot 04a-shop-world-prompt.png
+kbm 0.35 Tab
+wait 1.4
+state shop_after_e1 0
+menurows
+shot 04b-shop-front.png
+
+# If shop opened, enter Buy Items category (E), view item (04c), buy item (E)
+kbm 0.25 E
+wait 0.8
+menurows
+shot 04c-shop-item.png
+kbm 0.25 E
+wait 0.8
+lua Refii.notice("PARITY_SHOP_AFTER_BUY gold="..tostring(Money.Get(GetPlayerHero())))
+
+# Close Shop cleanly via [C] x2 (back out of category, then close shop)
+kbm 0.25 C
+wait 0.6
+kbm 0.25 C
+wait 0.8
+state shop_closed 0
+
+# ============================================================================
+# 5. Crime (crimescreen.bgf) — Safety Off via Expression Wheel wedge 6 + Guard Arrest + Pay Fine
+# ============================================================================
+fe QuickWheel:open
+wait 0.4
+fe QuickWheel:point:6
+wait 0.3
+fe QuickWheel:select
+wait 0.6
+fe QuickWheel:close
+wait 0.5
+lua local ph=GetPlayerHero(); local saf=(Player and Player.IsSafetyModeEnabled) and tostring(Player.IsSafetyModeEnabled(ph)) or "nil"; Refii.notice("PARITY_SAFETY_AFTER_WHEEL="..saf)
+
+# Move beside Guard + Villager, strike villager with melee + spell while Safety is Off
+lua local h=Refii.hero(); local gList=Refii.near(112.5,240.3,40.0,60.0,true); local gx,gy,gz,guardE,vicE; for _,e in ipairs(gList or {}) do local n=tostring(Refii.name(e) or ""); if not guardE and n:lower():find("guard_") then guardE=e; gx,gy,gz=Refii.position(e) end end; if guardE then for _,e in ipairs(gList or {}) do local n=tostring(Refii.name(e) or ""); if n:find("Housewife") or n:find("Househusband") or n:find("Generic") then vicE=e; break end end; if vicE then Refii.set_position(vicE, gx+1.2, gy+1.2, gz); Refii.set_position(h, gx+1.2, gy+0.2, gz); Refii.set_facing(h, 0.0, 1.0, 0.0) end; Refii.notice("PARITY_CRIME_SETUP guard="..tostring(Refii.name(guardE)).." vic="..tostring(vicE and Refii.name(vicE) or "none").." goldBefore="..tostring(Money.Get(GetPlayerHero()))) end
+wait 0.6
+kbm 0.25 LeftMouseButton
+wait 0.4
+kbm 0.25 LeftMouseButton
+wait 0.4
+kbm 0.25 LeftMouseButton
+wait 5.0
+state crime_after_assault 0
+menurows
+shot 05a-crime-screen.png
+
+# Pay Fine (row 0, [E]) and log gold delta
+kbm 0.30 E
+wait 1.2
+lua Refii.notice("PARITY_CRIME_AFTER_PAY gold="..tostring(Money.Get(GetPlayerHero())))
+shot 05b-crime-after-pay.png
+
+wait 0.5
+quit

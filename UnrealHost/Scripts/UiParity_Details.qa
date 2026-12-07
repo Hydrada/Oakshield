@@ -1,0 +1,113 @@
+# UiParity_Details.qa - Deep verification of World Map, Abilities (maxed + non-maxed), Logbook (folders + all subject pages), Pause Wheel, and Options
+waitworld 45
+wait 2.5
+
+# 1. Pause Root + Mouse Wheel test
+kbm 0.25 Escape
+wait 1.2
+wheel -1
+wait 0.3
+wheel -1
+wait 0.3
+wheel 1
+wait 0.3
+shot 01-pause-root-wheel.png
+
+# 2. World Map (root, Regions -> Bower Lake, Quests)
+pausetab 2
+wait 1.4
+shot 02-worldmap-root.png
+pauseclick Regions
+wait 1.2
+shot 03-worldmap-region.png
+pauseback
+wait 0.6
+pauseclick Quests
+wait 1.0
+shot 04-worldmap-quests.png
+pauseback
+wait 0.6
+
+# 3. Abilities: Root folder (no page), Maxed Brutal Styles (Page 1 & 2), Discard level 4 -> Non-maxed Level 4 (Page 1 & 2), Wheel to Physique
+pausetab 3
+wait 1.4
+shot 05-abilities-root.png
+
+pauseclick Strength
+wait 1.0
+shot 06-abilities-brutal-max-p1.png
+kbm 0.15 D
+wait 0.5
+shot 07-abilities-brutal-max-p2.png
+kbm 0.15 A
+wait 0.4
+
+# Discard 1 level of Brutal Styles on disposable profile -> verify non-maxed Level 4 label, cost, lit orb, Next Ability!
+kbm 0.15 R
+wait 1.0
+shot 08-abilities-brutal-lv4-modal.png
+# Dismiss the stock "You have discarded..." confirmation modal with [E]
+kbm 0.15 E
+wait 0.7
+shot 08b-abilities-brutal-lv4-p1.png
+kbm 0.15 D
+wait 0.5
+shot 09-abilities-brutal-lv4-p2.png
+kbm 0.15 A
+wait 0.4
+
+# Mouse wheel down to Physique -> verify tarot art switches to physique.tex
+wheel -1
+wait 0.6
+shot 10-abilities-physique-p1.png
+pauseback
+wait 0.6
+
+# 4. Logbook: Root folder (no subject page!), Personality -> Alignment, Renown, Attractiveness, Stats, Dog, and Help
+pausetab 7
+wait 1.4
+shot 11-logbook-root.png
+
+pauseclick Personality
+wait 1.0
+shot 12-logbook-alignment.png
+
+wheel -1
+wait 0.6
+shot 13-logbook-renown.png
+
+wheel -1
+wait 0.6
+shot 14-logbook-attractiveness.png
+
+wheel -1
+wait 0.6
+shot 15-logbook-stats.png
+
+wheel -1
+wait 0.6
+shot 16-logbook-dog.png
+
+pauseback
+wait 0.6
+pauseclick Help
+wait 1.0
+shot 17-logbook-help.png
+pauseback
+wait 0.6
+
+# 5. Options (verify pauseclick Audio/Video works)
+pausetab 8
+wait 1.4
+pauseclick Audio
+wait 0.8
+shot 18-options-audio.png
+optaction cancel
+wait 0.5
+pauseclick Video
+wait 0.8
+shot 19-options-video.png
+optaction cancel
+wait 0.5
+
+quit

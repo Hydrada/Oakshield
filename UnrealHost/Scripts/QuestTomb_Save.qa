@@ -1,0 +1,57 @@
+# QuestTomb_Save.qa - Thag's Cave to the Chamber of Fate pool (stock hold-[Tab] tomb unlock, dog reassurance, [Tab] Dive, swim)
+waitworld 45
+wait 1.5
+lua local h=Refii.hero(); Refii.set_position(h, 205.5, 203.5, 24.0); Refii.set_facing(h, 0.76, 0.65, 0.0)
+wait 2.0
+kbm 2.6 W
+wait 0.8
+kbm 5.0 Tab
+wait 0.5
+kbm 2.0 W
+waitlevel Caves\BowerLake\ThagsCave 60
+wait 5.0
+kbm 11.0 W
+lua local h=Refii.hero(); Refii.set_facing(h, -0.95, 0.30, 0.0)
+wait 1.0
+lua Debug.SetAllExpressionsAvailable(true)
+wait 0.4
+feaction QuickWheel:open
+wait 0.7
+feaction QuickWheel:point:0
+wait 0.5
+feaction QuickWheel:select
+wait 0.9
+feaction QuickWheel:point:1
+wait 0.5
+feaction QuickWheel:select
+wait 3.0
+feaction QuickWheel:release
+wait 0.4
+feaction QuickWheel:close
+wait 3.0
+kbm 0.35 Right
+wait 3.0
+lua local h=Refii.hero(); Refii.set_facing(h, 0.0, 1.0, 0.0)
+wait 1.0
+kbm 1.0 W
+wait 0.5
+state pre_dive 0
+spriteslog
+kbm 0.3 Tab
+wait 4.0
+state dived 0
+kbm 0.3 Tab
+wait 4.0
+state dived2 0
+shot dived.png
+kbm 6.0 W
+state swim_a 0
+hold 0.20 btn=Start
+wait 1.4
+state pause_root 0
+shot pause-root-objective.png
+pausesave
+wait 3.0
+state saved 0
+shot pause-saved.png
+quit

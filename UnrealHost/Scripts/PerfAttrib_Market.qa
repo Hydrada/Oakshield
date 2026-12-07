@@ -1,0 +1,43 @@
+# Bowerstone Market A/B attribution: identical placement, then one engine toggle per bench (disposable profile only).
+# Run: Scripts\RunPerfGate.ps1 -Tag attrib -QaScript Scripts\PerfAttrib_Market.qa
+waitworld 45
+wait 3.0
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 3.0
+waitlevel BWSMarket 100
+wait 3.0
+lua Timing.SetTimeOfDay(12.0)
+wait 1.0
+lua local h=Refii.hero() if h then Refii.set_position(h, 114.3, 261.9, 41.0) Refii.set_facing(h, 0.0, 1.0, 0.0) end
+wait 1.0
+hold 0.3 ly=12000
+wait 6.0
+
+perfbench attrib_base 5.0
+
+console ShowFlag.DynamicShadows 0
+wait 1.0
+perfbench attrib_no_dynamic_shadows 5.0
+console ShowFlag.DynamicShadows 1
+wait 1.0
+
+console ShowFlag.Lighting 0
+wait 1.0
+perfbench attrib_no_lighting 5.0
+console ShowFlag.Lighting 1
+wait 1.0
+
+console ShowFlag.PostProcessing 0
+wait 1.0
+perfbench attrib_no_postprocess 5.0
+console ShowFlag.PostProcessing 1
+wait 1.0
+
+console r.ParallelRendering 0
+wait 1.0
+perfbench attrib_no_parallel_rendering 5.0
+console r.ParallelRendering 1
+wait 1.0
+
+perfbench attrib_base_again 5.0
+quit

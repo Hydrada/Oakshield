@@ -1,0 +1,19 @@
+# FrontEndKbm_ReloadCheck.qa - Fresh-process reload verification for FrontEndKbm_LoadAndSave.qa
+# Boots directly from Front End via KBM [E] Title -> [E] Load Game -> [E] Save Card 0 and verifies persisted state.
+
+waitfe 1 45
+wait 1.0
+kbm 0.15 E
+waitfe 2 20
+wait 1.0
+festate reload_mainmenu
+kbm 0.15 E
+wait 1.2
+festate reload_savecards
+kbm 0.15 E
+waitworld 45
+wait 2.5
+state adult_reloaded_kbm 0
+shot 01-adult-reloaded-kbm.png
+
+quit

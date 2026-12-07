@@ -1,0 +1,13 @@
+# Probe: does Start open the guest Pause Menu from a fresh Bower Lake load (no prior input)? Disposable profile only.
+waitworld 45
+wait 4.0
+state probe_before 0
+hold 0.3 btn=Start
+wait 1.5
+state probe_after_hold_start 0
+shot 01-after-hold-start.png
+hold 0.3 btn=Start
+wait 1.5
+state probe_after_second_start 0
+shot 02-after-second-start.png
+quit

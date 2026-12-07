@@ -1,0 +1,38 @@
+# QuestTomb_Probe.qa - drive the adult-save opening quest (QC060_NewBeginning, "The Birth of a Hero",
+# objective "Enter Bower Lake Tomb.") through ordinary input on a disposable clone:
+# real WASD walk into the tomb door, interact, then log quest/level state and BGF HUD state.
+waitworld 45
+wait 1.5
+
+# QC060 flags before
+lua local q=QuestManager.GetQuestInstanceWithName("QC060_NewBeginning"); if q then Refii.notice(string.format("QC060_PRE SealGiven=%s HeroInGuild=%s OpenGate=%s Succ=%s", tostring(q.SealGiven), tostring(q.HeroInGuild), tostring(q.OpenGate), tostring(q.MissionSucceeded))) else Refii.notice("QC060_PRE=nil") end
+wait 0.5
+state a_start 0
+shot 01-start.png
+
+# Put the hero on the tomb approach (QA positioning only), then walk in with real key events.
+lua local h=Refii.hero(); Refii.set_position(h, 205.5, 203.5, 24.0); Refii.set_facing(h, 0.76, 0.65, 0.0)
+wait 2.0
+spriteslog
+shot 02-approach.png
+kbm 2.6 W
+wait 0.8
+state b_after_walk 0
+spriteslog
+shot 03-at-door.png
+promptaudit
+kbm 0.35 Tab
+wait 2.5
+state c_after_e 0
+shot 04-after-e.png
+kbm 5.0 Tab
+wait 2.5
+state d_after_holde 0
+shot 05-after-hold-e.png
+kbm 2.0 W
+wait 3.0
+state e_after_walk2 0
+shot 06-after-walk2.png
+lua local q=QuestManager.GetQuestInstanceWithName("QC060_NewBeginning"); if q then Refii.notice(string.format("QC060_POST SealGiven=%s HeroInGuild=%s OpenGate=%s Succ=%s", tostring(q.SealGiven), tostring(q.HeroInGuild), tostring(q.OpenGate), tostring(q.MissionSucceeded))) else Refii.notice("QC060_POST=nil") end
+wait 0.5
+quit

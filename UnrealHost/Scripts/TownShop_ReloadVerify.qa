@@ -1,0 +1,21 @@
+# TownShop_ReloadVerify.qa — Verify persisted gold & Gutter Beer inventory count after full process restart
+# on the disposable profile saved by TownShop_Verify.qa.
+waitworld 45
+wait 2.0
+state shop_reloaded_world 0
+invcount 0x162BBDF1 1
+lua Refii.notice("SHOP_RELOAD_INV="..tostring(Refii.item_count(1,"0x162BBDF1")))
+wait 0.6
+shot 05a-reloaded-world.png
+
+# Open Pause -> Items tab to visually confirm Gutter Beer in Hero's inventory after restart
+hold 0.20 btn=Start
+wait 1.0
+pausetab 4
+wait 1.2
+menurows
+shot 05b-reloaded-items.png
+hold 0.20 btn=Start
+wait 0.8
+state shop_reloaded_resumed 0
+quit

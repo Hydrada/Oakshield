@@ -1,0 +1,17 @@
+# Probe: does Start still open the guest Pause Menu after the Expression Wheel was used? (kbm Q hold), with a long settle.
+waitworld 45
+wait 4.0
+feaction QuickWheel:open
+wait 1.0
+state wheel_open 0
+shot 01-wheel-pc-legend.png
+feaction QuickWheel:release
+wait 0.3
+feaction QuickWheel:close
+wait 4.0
+state after_wheel_settled 0
+hold 0.3 btn=Start
+wait 1.5
+state after_start 0
+shot 02-after-start.png
+quit

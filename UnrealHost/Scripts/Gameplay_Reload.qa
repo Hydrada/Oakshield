@@ -1,0 +1,14 @@
+waitlevel BowerLake 55
+wait 2
+state reloaded 0
+shot reloaded.png
+kbm 1.5 S
+wait 0.7
+state reloaded_after_move 0
+kbm 1.5 W
+wait 0.7
+state reloaded_reverse 0
+kbm 1.5 A
+wait 0.7
+state reloaded_side 0
+quit

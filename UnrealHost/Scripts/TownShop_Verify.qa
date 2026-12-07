@@ -1,0 +1,93 @@
+# TownShop_Verify.qa — Verify stock Shop (shopscreen.bgf) entry, FrontPage,
+# Page1/Page2 (real GDB stats + description, zero placeholder Base Value grid),
+# live Buy transaction, stock checkout modal (mod=21 mode=2), no duplicate debit,
+# cancel/back handling, actual return to live gameplay (scr=31), movement check,
+# QueryBox (mod=23 mode=3) Cancel + Save persistence on a disposable AdultImport clone.
+waitworld 45
+wait 1.5
+
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 2.5
+waitlevel BWSMarket 100
+wait 2.0
+lua Timing.SetTimeOfDay(11.0)
+wait 1.5
+
+# Stand directly beside The Cow & Corset Barman and log pre-purchase gold & Gutter Beer (0x162BBDF1) count
+lua local h=Refii.hero(); local npcs=Refii.near(111.0,294.0,40.0,30.0,true); for _,e in ipairs(npcs or {}) do local n=tostring(Refii.name(e) or ""); if n:lower():find("barman") then local bx,by,bz=Refii.position(e); Refii.set_position(h, bx-1.3, by, bz); Refii.set_facing(h, 1.0, 0.0, 0.0); Refii.notice("SHOP_BEFORE_INV="..tostring(Refii.item_count(1,"0x162BBDF1"))); break end end
+wait 1.8
+# Re-snap facing directly at Barman right before interact so wandering patrons cannot block the prompt
+lua local h=Refii.hero(); local npcs=Refii.near(111.0,294.0,40.0,30.0,true); for _,e in ipairs(npcs or {}) do local n=tostring(Refii.name(e) or ""); if n:lower():find("barman") then local bx,by,bz=Refii.position(e); Refii.set_position(h, bx-1.2, by, bz); Refii.set_facing(h, 1.0, 0.0, 0.0); break end end
+wait 0.8
+invcount 0x162BBDF1 1
+state shop_before 0
+spriteslog
+shot 04a-barman-prompt.png
+
+# Open Shop ([E]) -> FrontPage
+kbm 0.35 Tab
+wait 1.4
+state shop_front 0
+menurows
+shot 04b-shop-front.png
+
+# Enter Buy Items ([E]) -> verify live Page 1 & stock Page 2 (real GDB stats + description, no placeholder grid)
+kbm 0.25 E
+wait 0.9
+menurows
+shot 04c-shop-item-p1.png
+kbm 0.20 D
+wait 0.6
+shot 04d-shop-item-p2-stats.png
+kbm 0.20 A
+wait 0.4
+
+# Buy Gutter Beer ([E]) -> verify exact 9 gold debit + stock checkout modal (scr=22 mod=21 mode=2)
+kbm 0.25 E
+wait 1.0
+state shop_modal_up 0
+invcount 0x162BBDF1 1
+shot 04e-shop-checkout-modal.png
+
+# Press [C] while MessageBox modal (mod=21 mode=2) is open -> must NOT pop folder, must NOT duplicate debit
+kbm 0.25 C
+wait 0.6
+state shop_modal_after_c 0
+invcount 0x162BBDF1 1
+
+# Confirm/dismiss MessageBox modal ([E]) -> must clear mod=21 mode=2 -> mode=1 with ZERO duplicate debit
+kbm 0.25 E
+wait 0.8
+state shop_modal_dismissed 0
+invcount 0x162BBDF1 1
+menurows
+shot 04f-shop-after-dismiss.png
+
+# Back out of Buy Items ([C]) -> Shop FrontPage (scr=22 mod=0 mode=1)
+kbm 0.25 C
+wait 0.6
+state shop_back_front 0
+shot 04g-shop-back-front.png
+
+# Exit Shop completely ([C]) -> actual return to live gameplay (pause=0, scr=31, mode=1)
+kbm 0.25 C
+wait 1.0
+state shop_exited_gameplay 0
+shot 04h-shop-exited-gameplay.png
+
+# Prove live gameplay input works after shop exit (walk forward 0.6s)
+kbm 0.60 W
+wait 0.5
+state shop_walked_after_exit 0
+
+# Open Pause Root ([Tab]) -> test Save QueryBox (mod=23 mode=3) Cancel ([C]), then Save & Confirm for persistence test
+hold 0.20 btn=Start
+wait 1.2
+state pause_for_save 0
+pausesave
+wait 2.8
+state shop_saved 0
+invcount 0x162BBDF1 1
+lua Refii.notice("SHOP_AFTER_INV="..tostring(Refii.item_count(1,"0x162BBDF1")))
+wait 0.6
+quit

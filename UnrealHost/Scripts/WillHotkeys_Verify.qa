@@ -1,0 +1,35 @@
+# Use the adult test profile with all five Will tiers unlocked.
+waitworld 45
+wait 2.0
+feaction SpellAssign:0:0
+feaction SpellAssign:1:1
+feaction SpellAssign:2:2
+feaction SpellAssign:3:3
+feaction SpellAssign:4:4
+wait 0.5
+lua local s={}; for i=0,4 do s[i+1]=tostring(Refii.spell_in_slot(1,i)) end; Refii.notice("WILL_BEFORE="..table.concat(s,","))
+kbm 0.45 One
+wait 3.2
+kbm 0.45 Two
+wait 3.2
+kbm 1.60 Three
+wait 3.2
+kbm 2.40 Four
+wait 3.2
+kbm 0.60 NumPadFive
+wait 3.2
+lua local s={}; for i=0,4 do s[i+1]=tostring(Refii.spell_in_slot(1,i)) end; Refii.notice("WILL_AFTER="..table.concat(s,","))
+kbm 0.40 C
+wait 3.0
+state will_overlap_held_begin
+kbm 0.65 One
+kbm 3.2 Two will-second-held.png
+wait 3.2
+state will_overlap_cancel_begin
+kbm 0.65 One
+kbm 0.12 Two
+wait 3.2
+state will_overlap_cancel_end
+lua local s={}; for i=0,4 do s[i+1]=tostring(Refii.spell_in_slot(1,i)) end; Refii.notice("WILL_FINAL="..table.concat(s,","))
+wait .3
+quit

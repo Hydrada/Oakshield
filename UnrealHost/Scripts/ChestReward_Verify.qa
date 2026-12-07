@@ -1,0 +1,18 @@
+waitworld 45
+wait 2.0
+lua local h=Refii.hero(); Refii.set_position(h,150.15,167.77,24.79); Refii.set_facing(h,1,0,0)
+wait 1.1
+spriteslog
+kbm 0.35 Tab
+wait 8.0
+state reward_card 0
+shot 01-reward-card.png
+kbm 0.25 R
+wait 1.0
+shot 02-item-info.png
+kbm 0.25 E
+wait 2.0
+kbm 0.8 S
+state after_take 0
+shot 03-after-take.png
+quit

@@ -1,0 +1,20 @@
+waitlevel BowerLake 55
+wait 2
+state movement_before 0
+shot movement-before.png
+kbm 1.5 W
+wait 0.7
+state movement_after 0
+kbm 1.5 S
+wait 0.7
+state movement_reverse 0
+kbm 1.5 D
+wait 0.7
+state movement_side 0
+shot movement-after.png
+hold 0.2 btn=Start
+wait 1.5
+pausesave
+wait 5
+state saved 0
+quit

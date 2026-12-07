@@ -1,0 +1,11 @@
+# Read the Bower Lake chest locations and time ordinary sprint input on a disposable save.
+waitworld 45
+wait 3.0
+lua for _,e in ipairs(Refii.near(205.5,203.5,24.0,180.0,true) or {}) do local n=tostring(Refii.name(e) or ""); if n:lower():find("chest") then local x,y,z=Refii.position(e); Refii.notice(string.format("CHEST %s %.2f %.2f %.2f",n,x,y,z)) end end
+wait 0.5
+state before_sprint 0
+perfstart bowerlake_sprint
+kbm 3.5 W+RightMouseButton
+perfstop
+state after_sprint 0
+quit

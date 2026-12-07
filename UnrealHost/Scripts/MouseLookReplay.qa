@@ -1,0 +1,14 @@
+# Run the same input path as desktop mouse-look, without moving the OS pointer.
+waitworld 45
+wait 2
+state replay_start 0
+record start
+kbm 3.0 F12 - 1300 0
+kbm 2.6 F12 - -1400 -180
+state replay_before_run 0
+kbm 4.0 W+RightMouseButton - 850 110
+state replay_after_run 0
+wait 0.4
+record stop
+wait 0.5
+quit

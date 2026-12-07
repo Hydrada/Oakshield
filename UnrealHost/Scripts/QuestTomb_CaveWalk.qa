@@ -1,0 +1,49 @@
+# QuestTomb_CaveWalk.qa - after the tomb door, walk Thag's Cave and log every stock TopBox banner + hero position.
+waitworld 45
+wait 1.5
+lua local h=Refii.hero(); Refii.set_position(h, 205.5, 203.5, 24.0); Refii.set_facing(h, 0.76, 0.65, 0.0)
+wait 2.0
+kbm 2.6 W
+wait 0.8
+kbm 5.0 Tab
+wait 0.5
+kbm 2.0 W
+waitlevel Caves\BowerLake\ThagsCave 60
+wait 5.0
+state c0 0
+kbm 6.0 W
+state c1 0
+kbm 5.0 W
+state c2 0
+lua Debug.SetAllExpressionsAvailable(true)
+wait 0.4
+feaction QuickWheel:open
+wait 0.7
+feaction QuickWheel:point:0
+wait 0.5
+shot wheel-dog-root.png
+feaction QuickWheel:select
+wait 0.8
+shot wheel-dog-sub.png
+feaction QuickWheel:point:1
+wait 0.5
+shot wheel-dog-sub2.png
+feaction QuickWheel:select
+wait 2.5
+state pet_a 0
+shot pet-a.png
+feaction QuickWheel:release
+wait 0.4
+feaction QuickWheel:close
+wait 2.0
+state pet_b 0
+shot pet-b.png
+kbm 5.0 W
+state c3 0
+kbm 6.0 W
+state c4 0
+shot c4.png
+kbm 6.0 W
+state c5 0
+shot c5.png
+quit

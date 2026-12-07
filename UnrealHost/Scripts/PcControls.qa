@@ -1,0 +1,66 @@
+# PC keyboard/mouse control + live-prompt verification. Injects real PlayerController key events (no OS focus, no
+# physical input) so the genuine PumpInput mapping and prompt logic run. Disposable profile only.
+#   Scripts\RunPerfGate.ps1 -Tag pccontrols -QaScript Scripts\PcControls.qa
+# Expected [LiveQA][Input] bits (XInput): A=0x1000 B=0x2000 X=0x4000 Y=0x8000 LB=0x0100 RB=0x0200 Start=0x0010 Back=0x0020 RS=0x0080 DUp=1 DDown=2 DLeft=4 DRight=8
+waitworld 45
+wait 3.0
+
+promptaudit
+
+# Movement and action keys
+kbm 0.4 W
+wait 0.3
+kbm 0.4 E
+wait 0.3
+kbm 0.4 SpaceBar
+wait 0.3
+kbm 0.4 LeftShift
+wait 0.3
+kbm 0.4 LeftMouseButton
+wait 0.3
+kbm 0.4 RightMouseButton
+wait 0.3
+kbm 0.4 R
+wait 0.3
+kbm 0.4 C
+wait 0.3
+kbm 0.4 LeftControl
+wait 0.3
+kbm 0.4 Z
+wait 0.3
+kbm 0.4 PageDown
+wait 0.3
+kbm 0.4 V
+wait 0.3
+kbm 0.4 Up
+wait 0.3
+kbm 0.4 Down
+wait 0.3
+kbm 0.4 Left
+wait 0.3
+kbm 0.4 Right
+wait 0.3
+
+# Expression wheel hold on Q (stock "RB" action) with WASD pointing, then release
+kbm 1.2 Q
+wait 0.5
+state after_wheel 0
+shot 01-after-wheel-q.png
+
+# Pause on Esc, then Esc again to resume
+kbm 0.3 Escape
+wait 1.2
+state pause_open 0
+shot 02-pause-esc.png
+kbm 0.3 Escape
+wait 1.0
+
+# Device switching: gamepad input flips prompts to controller labels, keyboard input flips them straight back
+kbm 0.4 Gamepad_FaceButton_Bottom
+wait 0.3
+promptaudit
+kbm 0.4 W
+wait 0.3
+promptaudit
+
+quit

@@ -1,0 +1,112 @@
+# Recurring Performance Regression Gate + Stock BGF HUD & PC KBM Prompt Verification
+# Same camera/route/settings every run (1280x720 D3D12 offscreen, disposable AdultImport profile)
+
+waitworld 45
+wait 3.0
+
+# 1. Bower Lake — Warmed Static Baseline + Stock HUD/TopBox/.bft Verification
+hold 1.1 rx=-22000
+wait 2.0
+state bowerlake_warmed 15
+shot 01-bowerlake-warmed.png
+perfbench bowerlake_static 5.0
+
+# 2. Bower Lake — Short Traversal Hitch Check
+perfstart bowerlake_traversal
+hold 2.5 ly=26000
+hold 2.5 ly=-26000
+perfstop
+
+# 3. Bowerstone Market — Daytime 12:00, Exact Dense Market Square (same bgf_hud_v6 coordinates)
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 3.0
+waitlevel BWSMarket 100
+wait 3.0
+lua Timing.SetTimeOfDay(12.0)
+wait 1.0
+
+# Place Hero deterministically in the heart of Bowerstone Market Square (clocktower / shops / ~3395 entities, ~115 skinned)
+lua local h=Refii.hero() if h then Refii.set_position(h, 114.3, 261.9, 41.0) Refii.set_facing(h, 0.0, 1.0, 0.0) end
+wait 1.0
+hold 0.3 ly=12000
+wait 5.0
+
+# Warmed Static Dense Market Square Gate
+state bwsmarket_warmed 20
+shot 02-bwsmarket-warmed.png
+perfbench bwsmarket_static_warmed 6.0
+
+# 4. Bowerstone Market — Dense Square Traversal + Hitch Check (smooth square circuit)
+perfstart bwsmarket_traversal
+hold 2.5 ly=28000
+hold 1.0 rx=18000
+hold 2.5 ly=28000
+hold 1.0 rx=18000
+hold 2.5 ly=28000
+perfstop
+
+# Return Hero to exact square center for consistent Stock BGF HUD + Expression Meter + Wheel + Pause checks
+lua local h=Refii.hero() if h then Refii.set_position(h, 114.3, 261.9, 41.0) Refii.set_facing(h, 0.0, 1.0, 0.0) end
+wait 1.5
+
+# 5. Stock BGF HUD & Presentation Checks (wheelmenu, clipped ExpressionMeter sweet spot, Pause)
+lua Debug.SetAllExpressionsAvailable(true); Debug.SetAllExpressionsExtendable(true)
+wait 0.4
+feaction QuickWheel:open
+wait 0.7
+feaction QuickWheel:point:2
+wait 0.5
+state bgf_wheel_open 12
+shot 03-bgf-wheel-open.png
+
+feaction QuickWheel:select
+wait 0.7
+feaction QuickWheel:point:0
+wait 0.4
+feaction QuickWheel:select
+wait 1.8
+state bgf_expr_meter_clipped 15
+shot 04-bgf-expr-meter-clipped.png
+
+wait 0.4
+feaction QuickWheel:release
+wait 0.3
+feaction QuickWheel:close
+wait 1.2
+
+# Verify combat aim reticle + TopBox PC KBM prompts
+hold 2.0 btn=Y shot=05-bgf-hud-reticle.png shot_at=1.1 state_at=1.15 state_label=bgf_hud_reticle
+wait 0.5
+
+# Verify Pause Book BGF presentation
+hold 0.3 btn=Start
+wait 1.2
+state bgf_pause_menu 15
+shot 06-bgf-pause-menu.png
+hold 0.3 btn=Start
+wait 0.5
+
+# 6. Bowerstone Slums (Chapter2Posh arrival) - same-view static gate + same smooth circuit as Market
+lua Debug.LoadLevel("Albion","BWSSlums","PlayerStart",0)
+wait 3.0
+waitlevel BWSSlums 100
+wait 3.0
+lua Timing.SetTimeOfDay(12.0)
+wait 1.0
+lua local h=Refii.hero() if h then Refii.set_position(h, 192.62, 169.10, 48.59) Refii.set_facing(h, 0.0, 1.0, 0.0) end
+wait 1.0
+hold 0.3 ly=12000
+wait 5.0
+state bwsslums_warmed 20
+shot 07-bwsslums-warmed.png
+perfbench bwsslums_static_warmed 6.0
+
+perfstart bwsslums_traversal
+hold 2.5 ly=28000
+hold 1.0 rx=18000
+hold 2.5 ly=28000
+hold 1.0 rx=18000
+hold 2.5 ly=28000
+perfstop
+
+quit

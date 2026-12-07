@@ -1,0 +1,40 @@
+# Verify Front-End KBM navigation (Title -> Main Menu -> New Game (Girl) from profile WITH saves) + Mouse Wheel
+waitfe 1 25
+wait 0.5
+festate title
+shot 01-fe-title.png
+
+# Title -> Main Menu via real KBM E press
+kbm 0.15 E
+waitfe 2 20
+wait 0.8
+festate mainmenu-row0
+shot 02-fe-mainmenu-row0.png
+
+# Mouse wheel down x2 (Load Game -> New Game Boy -> New Game Girl) and wheel up x1 (back to Boy)
+wheel -1
+wait 0.25
+festate wheel-down-boy
+shot 03-fe-wheel-boy.png
+
+wheel -1
+wait 0.25
+festate wheel-down-girl
+shot 04-fe-wheel-girl.png
+
+wheel 1
+wait 0.25
+festate wheel-up-boy
+
+# Real KBM Down (Boy -> Girl) then E to start New Game (Girl) even though saves exist
+kbm 0.12 Down
+wait 0.25
+festate kbm-down-girl
+shot 05-fe-kbm-girl.png
+
+kbm 0.15 E
+waitlevel BWSSlums 75
+wait 2.0
+festate in-bwsslums-girl
+shot 06-newgame-girl-world.png
+quit

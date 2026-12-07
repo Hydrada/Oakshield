@@ -1,0 +1,99 @@
+# QuestTomb_Chamber.qa - Thag's Cave to the Chamber of Fate: reassure the dog (Expression Wheel Dog > Praise), then the stock [Tab] Dive prompt
+# and cutscene advance with interact taps. Logs TopBox banners (quest objective text) and level changes.
+waitworld 45
+wait 1.5
+lua local h=Refii.hero(); Refii.set_position(h, 205.5, 203.5, 24.0); Refii.set_facing(h, 0.76, 0.65, 0.0)
+wait 2.0
+kbm 2.6 W
+wait 0.8
+kbm 5.0 Tab
+wait 0.5
+kbm 2.0 W
+waitlevel Caves\BowerLake\ThagsCave 60
+wait 5.0
+kbm 11.0 W
+lua local h=Refii.hero(); Refii.set_facing(h, -0.95, 0.30, 0.0)
+wait 1.0
+lua Debug.SetAllExpressionsAvailable(true)
+wait 0.4
+feaction QuickWheel:open
+wait 0.7
+feaction QuickWheel:point:0
+wait 0.5
+feaction QuickWheel:select
+wait 0.9
+feaction QuickWheel:point:1
+wait 0.5
+feaction QuickWheel:select
+wait 3.0
+feaction QuickWheel:release
+wait 0.4
+feaction QuickWheel:close
+wait 3.0
+state pre_dive 0
+lua local h=Refii.hero(); Refii.set_facing(h, 0.0, 1.0, 0.0)
+wait 1.0
+kbm 1.0 W
+shot pre-dive.png
+spriteslog
+kbm 0.3 Tab
+wait 3.5
+state step1 0
+kbm 0.3 Tab
+wait 3.5
+state step2 0
+kbm 0.3 Tab
+wait 3.5
+state step3 0
+shot step3.png
+kbm 0.3 Tab
+wait 3.5
+state step4 0
+kbm 0.3 Tab
+wait 3.5
+state step5 0
+kbm 0.3 Tab
+wait 3.5
+state step6 0
+shot step6.png
+kbm 0.3 Tab
+wait 3.5
+state step7 0
+kbm 0.3 Tab
+wait 3.5
+state step8 0
+kbm 0.3 Tab
+wait 3.5
+state step9 0
+shot step9.png
+kbm 0.3 Tab
+wait 3.5
+state step10 0
+kbm 0.3 Tab
+wait 3.5
+state step11 0
+kbm 0.3 Tab
+wait 3.5
+state step12 0
+shot step12.png
+kbm 0.3 Tab
+wait 3.5
+state step13 0
+kbm 0.3 Tab
+wait 3.5
+state step14 0
+kbm 0.3 Tab
+wait 3.5
+state step15 0
+shot step15.png
+kbm 0.3 Tab
+wait 3.5
+state step16 0
+kbm 0.3 Tab
+wait 3.5
+state step17 0
+kbm 0.3 Tab
+wait 3.5
+state step18 0
+shot step18.png
+quit

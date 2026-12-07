@@ -1,0 +1,24 @@
+# Isolated adult save. Verify the released shot, a neutral stick under held A/D,
+# and the direction of the camera response to UE mouse-axis events.
+waitworld 45
+wait 2.0
+hold 1.8 ly=30000
+wait 0.5
+# Enable ranged combat without moving targets on this QA clone.
+fe QuickWheel:open
+wait 0.4
+fe QuickWheel:point:6
+wait 0.3
+fe QuickWheel:select
+wait 0.6
+fe QuickWheel:close
+wait 0.5
+kbm 0.12 R
+wait 0.8
+kbm 3.0 R+A 01-aim-idle.png
+wait 1.5
+kbm 3.0 R+D 02-aim-mouse-right.png 120 90
+wait 1.5
+kbm 3.0 R 03-aim-mouse-left.png -120 -90
+wait 0.8
+quit

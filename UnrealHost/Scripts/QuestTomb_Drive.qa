@@ -1,0 +1,31 @@
+# QuestTomb_Drive.qa - adult-save opening quest (QC060_NewBeginning "The Birth of a Hero", objective "Enter Bower Lake Tomb.")
+# Ordinary objective path: WASD to the sealed tomb door, stock hold-[Tab] "Unlock" prompt, then the Thag's Cave transition.
+waitworld 45
+wait 1.5
+lua local h=Refii.hero(); Refii.set_position(h, 205.5, 203.5, 24.0); Refii.set_facing(h, 0.76, 0.65, 0.0)
+wait 2.0
+kbm 2.6 W
+wait 0.8
+spriteslog
+shot 01-door-hold-prompt.png
+kbm 5.0 Tab
+wait 0.5
+kbm 2.0 W
+waitlevel Caves\BowerLake\ThagsCave 60
+wait 4.0
+state cave_arrive 0
+shot 02-cave-arrive.png
+wait 3.0
+state cave_t3 0
+shot 03-cave-t3.png
+kbm 3.0 W
+wait 1.0
+state cave_walk1 0
+shot 04-cave-walk1.png
+kbm 3.0 W
+wait 1.0
+state cave_walk2 0
+shot 05-cave-walk2.png
+lua local q=QuestManager.GetQuestInstanceWithName("QC060_NewBeginning"); if q then Refii.notice(string.format("QC060_CAVE SealGiven=%s HeroInGuild=%s OpenGate=%s Succ=%s", tostring(q.SealGiven), tostring(q.HeroInGuild), tostring(q.OpenGate), tostring(q.MissionSucceeded))) else Refii.notice("QC060_CAVE=nil") end
+wait 0.5
+quit

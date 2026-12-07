@@ -1,0 +1,63 @@
+# Live gameplay entry probe for Shop, Real Estate, and Crime in Bowerstone Market
+# Uses disposable isolated clone of AdultImport.
+
+waitworld 45
+wait 1.5
+
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 2.5
+waitlevel BWSMarket 100
+wait 2.0
+lua Timing.SetTimeOfDay(12.0)
+wait 1.0
+
+# 1. REAL ESTATE: approach nearest BuildingSaleSign and press PC [E]
+lua local h=Refii.hero(); if h then local list=Refii.near(114.3,261.9,41.0,120.0,false); for _,e in ipairs(list or {}) do local n=tostring(Refii.name(e) or ""); if n:find("BuildingSaleSign") then local sx,sy,sz=Refii.position(e); Refii.set_position(h, sx+1.2, sy, sz-1.0); Refii.set_facing(h, -1.0, 0.0, 0.0); Refii.notice("ESTATE_SIGN target="..n.." pos="..string.format("%.2f,%.2f,%.2f",sx,sy,sz)); break end end end
+wait 1.2
+spriteslog
+shot 01a-estate-prompt.png
+kbm 0.35 Tab
+wait 1.5
+state estate_after_e 0
+menurows
+shot 01b-estate-screen.png
+# Close real estate screen via PC [C]
+kbm 0.3 C
+wait 1.0
+
+# 2. SHOP: approach live Shopkeeper / StallVendor / Jeweller and press PC [E]
+lua local h=Refii.hero(); if h then local list=Refii.near(118.0,278.0,40.0,60.0,true); for _,e in ipairs(list or {}) do local n=tostring(Refii.name(e) or ""); if n:find("Shopkeeper") or n:find("Jeweller") or n:find("StallVendor") then local sx,sy,sz=Refii.position(e); Refii.set_position(h, sx-1.4, sy-1.4, sz); Refii.set_facing(h, 0.7, 0.7, 0.0); Refii.notice("SHOP_NPC target="..n.." pos="..string.format("%.2f,%.2f,%.2f",sx,sy,sz)); break end end end
+wait 1.2
+spriteslog
+shot 02a-shop-prompt.png
+kbm 0.35 Tab
+wait 1.8
+state shop_after_e 0
+menurows
+shot 02b-shop-screen.png
+# If shop didn't open via E (maybe NPC was facing away or behind counter), try StallVendor or alternate angle
+lua local h=Refii.hero(); if h then local list=Refii.near(118.0,278.0,40.0,60.0,true); local k=0; for _,e in ipairs(list or {}) do local n=tostring(Refii.name(e) or ""); if n:find("StallVendor") then k=k+1; local sx,sy,sz=Refii.position(e); Refii.notice("ALT_VENDOR "..k..": "..n.." "..string.format("%.2f,%.2f,%.2f",sx,sy,sz)); if k==1 then Refii.set_position(h, sx, sy-1.5, sz); Refii.set_facing(h, 0.0, 1.0, 0.0) end end end end
+wait 1.2
+spriteslog
+kbm 0.35 Tab
+wait 1.8
+state shop_after_e2 0
+menurows
+shot 02c-shop-screen2.png
+kbm 0.3 C
+wait 0.6
+kbm 0.3 C
+wait 0.8
+
+# 3. CRIME: stand near guard + villager, disable safety, strike villager, wait for guard arrest
+lua local h=Refii.hero(); if h then local gList=Refii.near(112.5,240.3,40.0,50.0,true); local gx,gy,gz; for _,e in ipairs(gList or {}) do local n=tostring(Refii.name(e) or ""); if n:lower():find("guard_") then gx,gy,gz=Refii.position(e); Refii.notice("CRIME_GUARD "..n.." "..string.format("%.2f,%.2f,%.2f",gx,gy,gz)); break end end; if gx then for _,e in ipairs(gList or {}) do local n=tostring(Refii.name(e) or ""); if n:find("Housewife") or n:find("Househusband") or n:find("Generic") then Refii.set_position(e, gx+1.5, gy+1.5, gz); Refii.set_position(h, gx+1.5, gy+0.3, gz); Refii.set_facing(h, 0.0, 1.0, 0.0); Refii.notice("CRIME_VICTIM "..n); break end end end; if Player and Player.SetSafetyModeEnabled then Player.SetSafetyModeEnabled(GetPlayerHero(), false) end end
+wait 0.8
+kbm 0.25 LeftMouseButton
+wait 0.4
+kbm 0.25 LeftMouseButton
+wait 5.0
+state crime_after_hit 0
+menurows
+shot 03-crime-screen.png
+
+quit

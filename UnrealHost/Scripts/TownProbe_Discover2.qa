@@ -1,0 +1,55 @@
+# Discovery probe v2 in Bowerstone Market (disposable AdultImport clone)
+# Uses correct Refii.near(x,y,z,r) & Refii.spells_known(1) signatures,
+# tests mid-hold RT Quick Spell Wheel and Abilities -> SpellAssigning.
+
+waitworld 45
+wait 1.5
+
+# Load Bowerstone Market daytime 12:00
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 2.5
+waitlevel BWSMarket 100
+wait 2.0
+lua Timing.SetTimeOfDay(12.0)
+wait 0.8
+
+# Place Hero in Bowerstone Market Square
+lua local h=Refii.hero() if h then Refii.set_position(h, 114.3, 261.9, 41.0) Refii.set_facing(h, 0.0, 1.0, 0.0) end
+wait 1.5
+
+# Inspect hero gold, known spells, spell slots
+lua local h=Refii.hero(); if h then local hx,hy,hz=Refii.position(h); Refii.notice("HERO gold="..tostring(Refii.gold(h)).." pos="..string.format("%.1f,%.1f,%.1f",hx,hy,hz)); local sp=Refii.spells_known(1); local s=""; if type(sp)=="table" then for _,v in ipairs(sp) do s=s..tostring(v).."," end end; local sl=""; for i=0,4 do sl=sl..i..":"..tostring(Refii.spell_in_slot(1,i)).." " end; Refii.notice("SPELLS known=["..s.."] slots=["..sl.."]") end
+wait 0.4
+
+# Inspect nearby shops/traders, BuildingSaleSigns, and guards via Refii.near(hx,hy,hz,120)
+lua local h=Refii.hero(); if h then local hx,hy,hz=Refii.position(h); local list=Refii.near(hx,hy,hz,120.0,false); local shops,signs,guards,misc=0,0,0,0; for _,e in ipairs(list or {}) do local n=tostring(Refii.name(e) or ""); local d=tostring(Refii.definition(e) or ""); local ex,ey,ez=Refii.position(e); local ln=n:lower(); if (ln:find("shop") or ln:find("trader") or ln:find("stylist") or ln:find("blacksmith") or ln:find("tailor") or ln:find("potion") or ln:find("book") or ln:find("furniture") or ln:find("vendor") or ln:find("jewel") or ln:find("weapon") or ln:find("cloth") or ln:find("general") or ln:find("stall") or ln:find("innkeep") or ln:find("bartend") or ln:find("keeper")) and shops<15 then shops=shops+1; Refii.notice("SHOP "..shops..": name="..n.." def="..d.." pos="..string.format("%.2f,%.2f,%.2f",ex or 0,ey or 0,ez or 0)) end; if (ln:find("sign") or ln:find("sale") or ln:find("estate")) and signs<15 then signs=signs+1; Refii.notice("SIGN "..signs..": name="..n.." def="..d.." pos="..string.format("%.2f,%.2f,%.2f",ex or 0,ey or 0,ez or 0)) end; if (ln:find("guard")) and guards<8 then guards=guards+1; Refii.notice("GUARD "..guards..": name="..n.." def="..d.." pos="..string.format("%.2f,%.2f,%.2f",ex or 0,ey or 0,ez or 0)) end end; Refii.notice("NEAR total="..tostring(#(list or {})).." shops="..shops.." signs="..signs.." guards="..guards) end
+wait 0.6
+
+# Also check living creatures within 80m for shopkeepers / guards (some NPCs have generic names, check record or archetype)
+lua local h=Refii.hero(); if h then local hx,hy,hz=Refii.position(h); local list=Refii.near(hx,hy,hz,60.0,true); local c=0; for _,e in ipairs(list or {}) do local n=tostring(Refii.name(e) or ""); local d=tostring(Refii.definition(e) or ""); local ex,ey,ez=Refii.position(e); if c<20 then c=c+1; Refii.notice("CREA "..c..": name="..n.." def="..d.." pos="..string.format("%.2f,%.2f,%.2f",ex or 0,ey or 0,ez or 0)) end end end
+wait 0.6
+
+# Test Quick Spell Wheel while RT is HELD
+hold 1.6 rt=255 state_at=0.8 state_label=during_rt_hold shot=01-spell-wheel-hold.png shot_at=0.9
+wait 0.6
+
+# Open Pause -> Abilities -> click SpellAssigning and inspect state
+kbm 0.25 Escape
+wait 1.0
+pausetab 3
+wait 1.0
+pauseclick SpellAssigning
+wait 1.0
+state abilities_spellassign 0
+menurows
+shot 02-abilities-spellassign.png
+
+# Close spell assigning (Back) and enter Will -> Shock to inspect Abilities detail page
+pauseback
+wait 0.8
+pauseclick Will
+wait 0.6
+state abilities_will 0
+shot 03-abilities-will.png
+
+quit

@@ -1,0 +1,18 @@
+# HudFallback_Verify.qa - stock hud.bgf is authoritative: at full health with no banner the Slate vitals bar must NOT appear;
+# when hurt the stock PlayerHealth widget must draw; and a lit hold prompt shows the live PC key.
+waitworld 45
+wait 20.0
+state full_health_idle 0
+shot 01-full-health-no-banner.png
+lua local h=Refii.hero(); Refii.modify_health(h, -350, 0)
+wait 2.5
+state hurt 0
+shot 02-hurt-stock-health.png
+lua local h=Refii.hero(); Refii.set_health(h, 700)
+wait 2.0
+lua local h=Refii.hero(); Refii.set_position(h, 205.5, 203.5, 24.0); Refii.set_facing(h, 0.76, 0.65, 0.0)
+wait 2.0
+kbm 2.6 W
+wait 0.8
+shot 03-hold-prompt.png
+quit

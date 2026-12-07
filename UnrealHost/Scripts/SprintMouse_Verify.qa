@@ -1,0 +1,17 @@
+# Offscreen performance and camera input on a disposable copy of the desktop save.
+waitworld 45
+wait 3.0
+lua local s={}; for i=0,4 do s[i+1]=tostring(Refii.spell_in_slot(1,i)) end; Refii.notice("DESKTOP_SAVE_WILL="..table.concat(s,","))
+state before_sprint 0
+perfstart desktop_save_sprint
+kbm 6.0 W+RightMouseButton
+perfstop
+state after_sprint 0
+kbm 1.5 F12 01-look-right.png 90 40
+wait 1.0
+kbm 1.5 F12 02-look-left.png -90 -40
+wait 0.5
+state before_running_turn 0
+kbm 2.0 W+RightMouseButton 03-running-turn.png 90 0
+state after_running_turn 0
+quit

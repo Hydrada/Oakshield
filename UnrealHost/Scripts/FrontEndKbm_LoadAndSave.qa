@@ -1,0 +1,66 @@
+# FrontEndKbm_LoadAndSave.qa - Disposable Adult profile KBM verification:
+# 1. Title [E] -> Main Menu (Load Game (1)) -> [E] Save Cards -> [E] Load Save into Bower Lake
+# 2. Pause -> Options -> Audio -> [A] adjust volume slider + [E] Accept -> [C] Back out of Pause (verify zero Will-cast bleed)
+# 3. Walk forward slightly + Pause > Save so a fresh process can verify reload persistence on the exact same staged build.
+
+waitfe 1 45
+wait 1.2
+festate fe_title
+
+kbm 0.15 E
+waitfe 2 20
+wait 1.2
+festate fe_mainmenu_row0
+
+# Press [E] on Row 0 (Load Game (1)) to open Save Card fan via KBM
+kbm 0.15 E
+wait 1.4
+festate fe_savecards_open
+shot 01-fe-kbm-savecards.png
+
+# Press [E] on highlighted Save Card 0 to load Adult save into Bower Lake
+kbm 0.15 E
+waitworld 45
+wait 2.5
+state loaded_adult_kbm 0
+shot 02-adult-loaded-kbm.png
+
+# Open Pause -> Options -> Audio -> adjust slider with KBM [A]/[D] + Accept [E]
+kbm 0.25 Escape
+wait 1.0
+pausetab 8
+wait 1.0
+pauseclick Audio
+wait 0.8
+kbm 0.15 A
+wait 0.4
+kbm 0.15 A
+wait 0.4
+shot 03-options-audio-adjusted.png
+kbm 0.15 E
+wait 0.8
+
+# Return to Pause Root and press [C] Back (hold 0.30s like a real key press) to test zero Will-cast bleed into gameplay
+pausetab 1
+wait 0.8
+kbm 0.30 C
+wait 1.0
+state after_c_back_resume 0
+shot 04-after-c-back-resume.png
+
+# Walk slightly forward and Save via Pause > Save (disposable clone only)
+kbm 1.5 W
+wait 0.8
+state before_adult_save 0
+kbm 0.25 Escape
+wait 1.0
+pauseclick Save
+wait 0.8
+kbm 0.15 E
+wait 1.0
+shot 05-adult-save-confirm.png
+kbm 0.15 E
+wait 3.0
+state after_adult_save 0
+
+quit

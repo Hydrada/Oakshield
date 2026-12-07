@@ -1,0 +1,16 @@
+# QuestTomb_Dog.qa - probe the Thag's Cave dog-reassurance gate: locate the dog and the hero facing.
+waitworld 45
+wait 1.5
+lua local h=Refii.hero(); Refii.set_position(h, 205.5, 203.5, 24.0); Refii.set_facing(h, 0.76, 0.65, 0.0)
+wait 2.0
+kbm 2.6 W
+wait 0.8
+kbm 5.0 Tab
+wait 0.5
+kbm 2.0 W
+waitlevel Caves\BowerLake\ThagsCave 60
+wait 5.0
+kbm 11.0 W
+lua local h=Refii.hero(); local x,y,z=Refii.position(h); Refii.notice(string.format("DOG_HERO %.2f,%.2f,%.2f", x,y,z)); local list=Refii.near(x,y,z,12.0,true) or {}; for i,e in ipairs(list) do local px,py,pz=Refii.position(e); Refii.notice(string.format("DOG_NEAR %d %s @ %.2f,%.2f,%.2f", i, tostring(Refii.name(e)), px,py,pz)) end
+wait 1.0
+quit

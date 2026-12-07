@@ -1,0 +1,36 @@
+waitworld 45
+wait 3.0
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 3.0
+waitlevel BWSMarket 100
+wait 3.0
+lua Timing.SetTimeOfDay(12.0)
+wait 1.0
+lua local h=Refii.hero() if h then Refii.set_position(h, 114.3, 261.9, 41.0) Refii.set_facing(h, 0.0, 1.0, 0.0) end
+wait 1.0
+hold 0.3 ly=12000
+wait 8.0
+shot market_a.png
+wait 1.0
+lua local h=Refii.hero() if h then Refii.set_facing(h, 1.0, 0.0, 0.0) end
+hold 0.2 lx=12000
+wait 4.0
+shot market_b.png
+wait 1.0
+lua Debug.LoadLevel("Albion","BWSSlums","PlayerStart",0)
+wait 3.0
+waitlevel BWSSlums 100
+wait 3.0
+lua Timing.SetTimeOfDay(12.0)
+wait 8.0
+shot slums_a.png
+wait 1.0
+lua Debug.LoadLevel("Albion","BowerLake","PlayerStart",0)
+wait 3.0
+waitlevel BowerLake 100
+wait 3.0
+lua Timing.SetTimeOfDay(12.0)
+wait 8.0
+shot bowerlake_a.png
+wait 1.0
+quit

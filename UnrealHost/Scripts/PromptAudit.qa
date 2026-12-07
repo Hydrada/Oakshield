@@ -1,0 +1,18 @@
+# Lists every stock Babel string that embeds a controller glyph tag so each PC mapping can be checked against the
+# action the text describes. Disposable profile only: Scripts\RunPerfGate.ps1 -Tag prompts -QaScript Scripts\PromptAudit.qa
+waitworld 45
+wait 2.0
+babeldump rightbutton.img
+babeldump leftbutton.img
+babeldump righttrigger.img
+babeldump lefttrigger.img
+babeldump back.img
+babeldump start.img
+babeldump dpad.img
+babeldump left.img
+babeldump right.img
+babeldump a_img
+babeldump b_img
+babeldump x_img
+babeldump y_img
+quit

@@ -1,0 +1,7 @@
+waitworld 45
+wait 2.0
+bgfnames Background worldmapscreen
+bgfnames WorldMap worldmapscreen
+bgfnames Region worldmapscreen
+bgfnames Locat worldmapscreen
+quit

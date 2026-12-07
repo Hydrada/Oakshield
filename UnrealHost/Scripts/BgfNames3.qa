@@ -1,0 +1,7 @@
+waitworld 45
+wait 3.0
+bgfnames Contents
+bgfnames Icon
+bgfnames Meter
+bgfnames Fill
+quit

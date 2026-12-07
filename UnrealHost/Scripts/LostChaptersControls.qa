@@ -1,0 +1,32 @@
+# Inject UE keyboard/mouse events on an isolated adult profile.
+waitworld 45
+wait 4.0
+lua local h=Refii.hero(); Refii.modify_health(h, -350, 0)
+wait 1.0
+shot 01-health.png
+kbm 0.3 Tab
+wait 0.4
+kbm 0.3 SpaceBar
+wait 0.4
+kbm 0.3 E
+wait 0.8
+kbm 0.3 W+RightMouseButton
+wait 0.4
+kbm 0.3 W+MiddleMouseButton
+wait 0.4
+kbm 0.3 One
+wait 0.4
+kbm 1.4 LeftShift 02-spell-selector.png
+wait 0.4
+kbm 2.0 C 03-will-charge.png
+wait 1.0
+kbm 0.3 M
+wait 1.2
+state map_shortcut 0
+shot 04-map-shortcut.png
+kbm 0.25 Escape
+wait 1.2
+kbm 0.25 Escape
+wait 1.2
+state resumed 0
+quit

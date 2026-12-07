@@ -1,0 +1,24 @@
+# UiParity_Loading.qa - captures the stock loading screen (art + tip panel + Loading <level> banner + spinner)
+# during an ordinary region load on a disposable profile. Shots are taken on a short cadence after the load starts.
+
+waitworld 45
+wait 2.0
+shot 00-before-load.png
+
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 0.15
+shot 01-load-a.png
+wait 0.25
+shot 02-load-b.png
+wait 0.25
+shot 03-load-c.png
+wait 0.25
+shot 04-load-d.png
+wait 0.25
+shot 05-load-e.png
+wait 0.25
+shot 06-load-f.png
+waitlevel BWSMarket 100
+wait 3.0
+shot 07-arrived.png
+quit

@@ -1,0 +1,30 @@
+# ModalQueryCancel.qa — Verify stock QueryBox (querybox.bgf, mod=23 mode=3) visual rendering,
+# Cancel ([C] -> QueryAnswer:47@23, no overwrite, returns to scr=0 mode=1), and clean exit back to gameplay (scr=31).
+waitworld 45
+wait 1.5
+kbm 0.20 Escape
+wait 1.0
+state pause_root_open 0
+menurows
+
+# Open Saving folder -> select Save and Continue to raise stock QueryBox (mod=23 mode=3)
+pauseclick Saving
+wait 0.5
+pauseclick Save and Continue
+wait 0.9
+state query_modal_up 0
+shot 01-querybox-modal.png
+
+# Press [C] to Cancel QueryBox -> must send QueryAnswer:47@23 and return to scr=0 mode=1 with NO save written
+kbm 0.25 C
+wait 0.8
+state query_modal_cancelled 0
+shot 02-querybox-cancelled.png
+
+# Back out of Saving folder ([C]) and exit Pause to live gameplay ([C])
+kbm 0.25 C
+wait 0.5
+kbm 0.25 C
+wait 0.8
+state query_exited_gameplay 0
+quit

@@ -1,0 +1,93 @@
+# Stock Gameface .bgf Menu Coverage & PC Bindings Verification (Disposable Profile)
+# Verifies Pause Root, Options (Game/Audio/Video + live slider pip), Items, Weapons,
+# Clothing, Logbook, World Map, Menu Cycler, and PC keyboard navigation.
+
+waitworld 45
+wait 2.5
+
+# 1. Open Pause Root via real PC Escape key
+kbm 0.25 Escape
+wait 1.2
+state bgf_pause_root 0
+shot 02-pause-root.png
+
+# Verify PC Down arrow moves highlight inside Gameface ExpandableMenu
+kbm 0.15 Down
+wait 0.4
+kbm 0.15 Down
+wait 0.4
+state bgf_pause_root_nav 0
+shot 03-pause-root-nav.png
+
+# 2. Options Screen (Screen 18, optionsscreen.bgf) — Game, Audio (with live pip adjust), Video
+pausetab 8
+wait 1.5
+state bgf_options_game 0
+shot 04-options-game.png
+
+pauseclick Audio
+wait 1.2
+optlog
+state bgf_options_audio 0
+shot 05-options-audio.png
+
+optadjust 3 0 -4
+wait 1.4
+optlog
+state bgf_options_audio_adj 0
+shot 06-options-audio-adjusted.png
+
+optaction commit
+wait 0.8
+optlog
+
+pauseclick Video
+wait 1.2
+state bgf_options_video 0
+shot 07-options-video.png
+optaction cancel
+wait 0.6
+
+# 3. Items (Screen 15, giftgivingscreen.bgf)
+pausetab 4
+wait 1.5
+state bgf_items 0
+shot 08-pause-items.png
+
+# 4. Weapons (Screen 15 mode 3, giftgivingscreen.bgf)
+pausetab 5
+wait 1.5
+state bgf_weapons 0
+shot 09-pause-weapons.png
+
+# 5. Clothing (Screen 16, equipmentscreen.bgf)
+pausetab 6
+wait 1.5
+state bgf_clothing 0
+shot 10-pause-clothing.png
+
+# 6. Logbook (Screen 17, logbookscreen.bgf)
+pausetab 7
+wait 1.5
+state bgf_logbook 0
+shot 11-pause-logbook.png
+
+# 7. World Map / Quests (Screen 23, worldmapscreen.bgf)
+pausetab 2
+wait 1.5
+state bgf_worldmap 0
+shot 12-pause-worldmap.png
+
+# 8. Abilities (Screen 14, abilitiesscreen.bgf)
+pausetab 3
+wait 1.5
+state bgf_abilities 0
+shot 12b-pause-abilities.png
+
+# 9. Resume via PC Tab key and verify clean return to world + hud.bgf
+hold 0.25 btn=Start
+wait 1.2
+state bgf_resumed 0
+shot 13-resumed-world.png
+
+quit

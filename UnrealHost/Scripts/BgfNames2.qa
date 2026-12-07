@@ -1,0 +1,6 @@
+waitworld 45
+wait 3.0
+bgfnames WorldIcon
+bgfnames Hold
+bgfnames Prompt
+quit

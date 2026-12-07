@@ -1,0 +1,20 @@
+﻿waitworld 45
+wait 3.0
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 3.0
+waitlevel BWSMarket 100
+wait 3.0
+lua Timing.SetTimeOfDay(12.0)
+wait 1.0
+lua local h=Refii.hero() if h then Refii.set_position(h, 114.3, 261.9, 41.0) Refii.set_facing(h, 0.0, 1.0, 0.0) end
+wait 1.0
+hold 0.3 ly=12000
+wait 6.0
+console stat dumpave -num=120 -ms=0.15
+wait 4.0
+console stat dumpave -num=120 -ms=0.15 -root=STAT_RenderingTime
+wait 4.0
+console r.ScreenPercentage 100
+perfbench market_profile 5.0
+wait 1.0
+quit

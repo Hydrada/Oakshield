@@ -1,0 +1,22 @@
+# Verify Front-End KBM navigation to Exit (row 3) from a profile WITH saves cleanly exits process with code 0
+waitfe 1 25
+wait 0.5
+kbm 0.15 E
+waitfe 2 20
+wait 0.8
+festate mainmenu-row0
+
+kbm 0.12 Down
+wait 0.2
+kbm 0.12 Down
+wait 0.2
+kbm 0.12 Down
+wait 0.3
+festate mainmenu-row3-exit
+shot 01-fe-kbm-exit-row3.png
+
+# Real KBM E on Exit -> must call HandleQuitRequested() and exit cleanly
+kbm 0.15 E
+wait 4.0
+festate unexpected-still-running
+quit

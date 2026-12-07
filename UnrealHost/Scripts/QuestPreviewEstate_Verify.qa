@@ -1,0 +1,161 @@
+# QuestPreviewEstate_Verify.qa — D3D12 stock-parity verification for:
+#   1) 3D Item Previews (Weapons scr=15, Clothing scr=16, Shop scr=22)
+#   2) Real Estate two-level GDB Bonus details (realestatescreen.bgf scr=28: Gravekeeper's Mansion + commercial non-bonus)
+#   3) Quest Repeatable modal (questrepeatable.bgf scr=5, @DisplayBox.Open kind=4) + [E] dismiss + zero Slate leak
+#   4) Quest Completion modal (questcompletion.bgf scr=12, QuestTracker.ShowEpilogueScreen + item reward) + [E] ScreenAction(6) dismiss
+#   5) Clean return to live gameplay & movement after all modals
+
+waitworld 45
+wait 1.5
+
+# ============================================================================
+# 1. 3D Item Previews on Pause -> Weapons (Tab 5, scr=15) & Clothing (Tab 6, scr=16)
+# ============================================================================
+kbm 0.25 Escape
+wait 1.0
+pausetab 5
+wait 1.0
+# Enter Melee Weapons category ([E]) -> Rusty Longsword 3D preview
+kbm 0.25 E
+wait 1.0
+state weapons_3d_p1 0
+shot 01a-weapons-3d-preview-p1.png
+
+# Flip to Page 2 stats ([D]) and back ([A])
+kbm 0.20 D
+wait 0.5
+shot 01b-weapons-p2-stats.png
+kbm 0.20 A
+wait 0.3
+
+# Pop back to Weapons root ([C]), then switch cleanly to Clothing (Tab 6, scr=16, equipmentscreen.bgf)
+kbm 0.25 C
+wait 0.6
+pausetab 6
+wait 1.2
+# Navigate down 3 folders (Suits -> Hats -> Coats -> Upper Body / Shirts) and enter ([E])
+kbm 0.20 S
+wait 0.25
+kbm 0.20 S
+wait 0.25
+kbm 0.20 S
+wait 0.35
+kbm 0.25 E
+wait 0.9
+# Highlight Pauper Shirt (row 1, below Naked Upper Body)
+kbm 0.20 S
+wait 0.8
+state clothing_3d_p1 0
+shot 01c-clothing-3d-preview-p1.png
+
+# Flip to Clothing Page 2 stats ([D])
+kbm 0.20 D
+wait 0.5
+shot 01d-clothing-p2-stats.png
+kbm 0.20 A
+wait 0.3
+
+# Close Pause back to gameplay
+kbm 0.25 C
+wait 0.5
+hold 0.25 btn=Start
+wait 1.0
+
+# ============================================================================
+# 2A. Real Estate Bonuses: Gravekeeper's Mansion in BWSCemetary (Health Meter + Renown bonuses)
+# ============================================================================
+lua Debug.LoadLevel("Albion","BWSCemetary","PlayerStart",0)
+wait 2.5
+waitlevel BWSCemetary 100
+wait 2.0
+lua Timing.SetTimeOfDay(11.0)
+wait 1.0
+
+# Locate Gravekeeper's Mansion BuildingSaleSign in BWSCemetary
+lua local h=Refii.hero(); local hx,hy,hz=Refii.position(h); local list=Refii.near(hx,hy,hz,600.0,false); local chosen=nil; local count=0; for _,e in ipairs(list or {}) do local n=tostring(Refii.name(e) or ""); if n:find("BuildingSaleSign") then count=count+1; Refii.notice("CEM_SIGN="..n); if not chosen or n:lower():find("mansion") or n:lower():find("grave") then chosen=e end end end; if chosen then local sx,sy,sz=Refii.position(chosen); Refii.set_position(h, sx+1.2, sy, sz-1.0); Refii.set_facing(h, -1.0, 0.0, 0.0); Refii.notice("CEM_SIGNS_TOTAL="..tostring(count)) end
+wait 1.2
+kbm 0.35 Tab
+wait 1.2
+state estate_cemetary_p1 0
+shot 02a-estate-cemetary-bonuses-p1.png
+
+# Flip to Real Estate Page 2 (Address & History)
+kbm 0.20 D
+wait 0.6
+shot 02b-estate-cemetary-p2.png
+kbm 0.25 C
+wait 0.8
+
+# ============================================================================
+# 2B. Travel to Bowerstone Market: Commercial Estate (0 bonuses) & Weapon Shop 3D Preview
+# ============================================================================
+lua Debug.LoadLevel("Albion","BWSMarket","PlayerStart",0)
+wait 2.5
+waitlevel BWSMarket 100
+wait 2.0
+lua Timing.SetTimeOfDay(11.0)
+wait 1.0
+
+# Open The Cow & Corset (commercial, bonuses=0 -> Bonuses hidden cleanly)
+lua local h=Refii.hero(); local list=Refii.near(114.3,261.9,41.0,150.0,false); local signs={}; for _,e in ipairs(list or {}) do local n=tostring(Refii.name(e) or ""); if n:find("BuildingSaleSign") then signs[#signs+1]=e end end; local s=signs[4]; if s then local sx,sy,sz=Refii.position(s); Refii.set_position(h, sx+1.2, sy, sz-1.0); Refii.set_facing(h, -1.0, 0.0, 0.0) end
+wait 1.0
+kbm 0.35 Tab
+wait 1.1
+state estate_commercial 0
+shot 02c-estate-commercial-nobonus.png
+kbm 0.25 C
+wait 0.8
+
+# Approach Bowerstone Market Blacksmith (sells 3D weapons!)
+lua local h=Refii.hero(); local npcs=Refii.near(114.3,261.9,41.0,160.0,true); local picked=nil; for _,e in ipairs(npcs or {}) do local n=tostring(Refii.name(e) or ""); if n:find("Blacksmith") then picked=e; break end end; if picked then local vx,vy,vz=Refii.position(picked); Refii.set_position(h, vx+1.4, vy, vz); Refii.set_facing(h, -1.0, 0.0, 0.0) end
+wait 1.2
+kbm 0.35 Tab
+wait 1.2
+state shop_front 0
+# Enter Buy category ([E]) -> 3D item preview on Shop Page 1
+kbm 0.25 E
+wait 1.0
+state shop_p1 0
+shot 02d-shop-3d-preview-p1.png
+kbm 0.25 C
+wait 0.5
+kbm 0.25 C
+wait 0.8
+
+# Move to Bowerstone Market square (clear of NPC interaction prompt) before testing quest modals
+lua local h=Refii.hero(); Refii.set_position(h, 114.3, 261.9, 40.5); Refii.set_facing(h, 0.0, 1.0, 0.0)
+wait 0.8
+
+# ============================================================================
+# 3. Quest Repeatable Modal (questrepeatable.bgf, Screen 5) + [E] Dismiss
+# ============================================================================
+lua local params = { Name="QRE_Bounty", Type=2, RiskLevel=4, Condition1="GUI_SCREEN_WORLD_MAP_QUESTS_PAGE_CURRENT_TASK", Condition2="nocondition", Occupation="TEXT_CHARACTER_OCCUPATION_BANDIT", Appearance="TEXT_CHARACTER_OCCUPATION_VILLAGER_MALE", Features="TEXT_CHARACTER_OCCUPATION_BLACKSMITH", TargetName="TEXT_CHARACTER_OCCUPATION_BANDIT_LIEUTENANT", Whereabouts="TEXT_REGION_BRIGHTWOOD", Reason="TEXT_QUEST_QC020_NAME" }; if GUI and GUI.DisplayQuestBoxParams then GUI.DisplayQuestBoxParams(params, "TEXT_QUEST_QC020_DESCRIPTION"); Refii.notice("QUEST_REPEATABLE_OK=1") end
+wait 1.2
+state quest_repeatable_open 0
+shot 03a-quest-repeatable-modal.png
+
+# Dismiss Quest Repeatable modal via PC [E] (BoxAction:36)
+kbm 0.25 E
+wait 1.0
+state quest_repeatable_dismissed 0
+shot 03b-quest-repeatable-dismissed.png
+
+# ============================================================================
+# 4. Quest Completion Modal (questcompletion.bgf, Screen 12) + [E] Dismiss
+# ============================================================================
+lua local h=GetPlayerHero(); local ok,err = pcall(function() QuestTracker.ShowEpilogueScreen(h, "QC010_Childhood", "TEXT_QUEST_QC020_NAME", "TEXT_QUEST_QC020_DESCRIPTION", 250, "QC010_Childhood") end); if ok and GUI and GUI.AddItemRewardToEpilogueScreen then GUI.AddItemRewardToEpilogueScreen("INV_ITEM_POTION_HEALTH_1_NAME") end; Refii.notice("EPILOGUE_OK="..tostring(ok).." err="..tostring(err))
+wait 1.5
+state quest_completion_open 0
+shot 04a-quest-completion-modal.png
+
+# Dismiss Quest Completion modal via PC [E] (ScreenAction(6))
+kbm 0.25 E
+wait 1.2
+state quest_completion_dismissed 0
+shot 04b-quest-completion-dismissed.png
+
+# Verify clean live gameplay movement after all modals dismissed
+kbm 0.60 W
+wait 0.5
+state post_modals_walked 0
+quit

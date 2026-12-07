@@ -1,0 +1,6 @@
+# Multi-Save Switching & Load Verification (Disposable Multi-Save Profile)
+waitworld 45
+wait 2.0
+state multisave_loaded 0
+shot 04-loaded-world.png
+quit
