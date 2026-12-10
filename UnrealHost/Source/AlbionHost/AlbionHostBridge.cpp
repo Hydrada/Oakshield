@@ -457,6 +457,8 @@ bool FAlbionHostBridge::LoadLibraries(const FAlbionIsolationConfig& Config, FStr
     FnGetCamera             = LoadSymbol<decltype(FnGetCamera)>(BridgeHandle, TEXT("RefiiHostGetCamera"));
     FnGetCameraPair         = LoadSymbol<decltype(FnGetCameraPair)>(BridgeHandle, TEXT("RefiiHostGetCameraPair"));
     FnGetEntities           = LoadSymbol<decltype(FnGetEntities)>(BridgeHandle, TEXT("RefiiHostGetEntities"));
+    FnGetAttachments        = LoadSymbol<decltype(FnGetAttachments)>(BridgeHandle, TEXT("RefiiHostGetAttachments"));
+    FnGetMinimapLive        = LoadSymbol<decltype(FnGetMinimapLive)>(BridgeHandle, TEXT("RefiiHostGetMinimapLive"));
     FnGetEntityMorphParts   = LoadSymbol<decltype(FnGetEntityMorphParts)>(BridgeHandle, TEXT("RefiiHostGetEntityMorphParts"));
     FnGetEntityPartHides    = LoadSymbol<decltype(FnGetEntityPartHides)>(BridgeHandle, TEXT("RefiiHostGetEntityPartHides"));
     FnGetEntityMeshParts    = LoadSymbol<decltype(FnGetEntityMeshParts)>(BridgeHandle, TEXT("RefiiHostGetEntityMeshParts"));
@@ -1256,6 +1258,40 @@ uint32 FAlbionHostBridge::GetEntities(TArray<FAlbionGuestEntity>& OutEntities, u
     }
 
     return Count;
+}
+
+int32 FAlbionHostBridge::GetAttachments(TArray<FAlbionGuestAttachment>& OutAttachments) const
+{
+    OutAttachments.Reset();
+    if (!FnGetAttachments || !IsGuestUp()) return 0;
+    // Layout from the bridge ABI: 4 words per record (child, parent, index, ticket) and a 64-byte dummy name.
+    static constexpr uint32 MaxAttachments = 512;
+    static constexpr uint32 Words = 4;
+    static constexpr uint32 NameBytes = 64;
+    static TArray<uint32> AttachWords;
+    static TArray<uint8> AttachNames;
+    if (AttachWords.Num() < static_cast<int32>(MaxAttachments * Words)) AttachWords.SetNumZeroed(MaxAttachments * Words);
+    if (AttachNames.Num() < static_cast<int32>(MaxAttachments * NameBytes)) AttachNames.SetNumZeroed(MaxAttachments * NameBytes);
+    const uint32 Count = FMath::Min(FnGetAttachments(AttachWords.GetData(), MaxAttachments, AttachNames.GetData()), MaxAttachments);
+    OutAttachments.Reserve(Count);
+    for (uint32 i = 0; i < Count; ++i)
+    {
+        const uint32* W = AttachWords.GetData() + i * Words;
+        FAlbionGuestAttachment& A = OutAttachments.AddDefaulted_GetRef();
+        A.Child = W[0];
+        A.Parent = W[1];
+        A.Index = static_cast<int32>(W[2]);
+        A.Ticket = W[3];
+    }
+    return OutAttachments.Num();
+}
+
+uint32 FAlbionHostBridge::GetCompanionDog() const
+{
+    if (!FnGetMinimapLive || !IsGuestUp()) return 0;
+    uint32 Words[13 + 32] = {};
+    if (FnGetMinimapLive(Words, UE_ARRAY_COUNT(Words)) == 0u) return 0;
+    return Words[5];
 }
 
 void FAlbionHostBridge::GetEntityHiddenRegions(uint32 EntityAddress, TMap<uint32, TSet<FString>>& OutRegions) const
