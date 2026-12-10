@@ -62,10 +62,16 @@ def make_normal_from_rg(mat, tex_node, x, y):
     return derive_z
 
 
-def build_albion_surface_material(name, masked=False):
+def build_albion_surface_material(name, masked=False, fade=False):
     mat, mat_path = get_or_create_material(name)
 
-    if masked:
+    if fade:
+        # Fade variant: the guest's dithered entity fade (camera-occlusion fade, death fades). Opacity comes per
+        # primitive from custom primitive data [0] ("FadeOpacity", default 1) through DitherTemporalAA.
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        mat.set_editor_property("two_sided", masked)
+        mat.set_editor_property("opacity_mask_clip_value", 0.50 if not masked else 0.40)
+    elif masked:
         mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
         mat.set_editor_property("two_sided", True)
         mat.set_editor_property("opacity_mask_clip_value", 0.40)
@@ -186,7 +192,25 @@ def build_albion_surface_material(name, masked=False):
     mel.connect_material_expressions(emissive_scale, "", mul_em, "B")
     mel.connect_material_property(mul_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 
-    if masked:
+    if fade:
+        fade_param = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -860, 1500)
+        fade_param.set_editor_property("parameter_name", "FadeOpacity")
+        fade_param.set_editor_property("default_value", 1.0)
+        fade_param.set_editor_property("use_custom_primitive_data", True)
+        fade_param.set_editor_property("primitive_data_index", 0)
+        dither_fn = unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA.DitherTemporalAA")
+        dither = mel.create_material_expression(mat, unreal.MaterialExpressionMaterialFunctionCall, -560, 1500)
+        dither.set_editor_property("material_function", dither_fn)
+        mel.connect_material_expressions(fade_param, "", dither, "Alpha Threshold")
+        if masked:
+            # Texture cut-out (clip 0.4) and the fade combined: alpha * dithered fade.
+            mul_mask = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -320, 1500)
+            mel.connect_material_expressions(tex_param, "A", mul_mask, "A")
+            mel.connect_material_expressions(dither, "", mul_mask, "B")
+            mel.connect_material_property(mul_mask, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+        else:
+            mel.connect_material_property(dither, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    elif masked:
         mel.connect_material_property(tex_param, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
 
     mel.recompile_material(mat)
@@ -777,6 +801,8 @@ def build_albion_item_preview_material():
 
 build_albion_surface_material("M_AlbionLit", masked=False)
 build_albion_surface_material("M_AlbionMasked", masked=True)
+build_albion_surface_material("M_AlbionLitFade", masked=False, fade=True)
+build_albion_surface_material("M_AlbionMaskedFade", masked=True, fade=True)
 build_albion_terrain_material()
 build_albion_water_material()
 build_albion_particle_material("M_AlbionParticleAlpha", additive=False)
