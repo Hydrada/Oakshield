@@ -183,6 +183,8 @@ struct FAlbionDecodedModel
     TArray<FAlbionMeshSection> Sections;
     bool bHasSkinnedSections = false;
     bool bIsStub = false;
+    // The guest's render class from the .mdl header (byte 77 == 2: TreeMesh with _LOD1/_shadow models).
+    bool bIsTreeMesh = false;
 };
 
 struct FAlbionLevelPropInstance
@@ -190,12 +192,25 @@ struct FAlbionLevelPropInstance
     FVector PositionUnreal = FVector::ZeroVector;
     FQuat RotationUnreal = FQuat::Identity;
     FVector Scale = FVector::OneVector;
+    // Sun shadow casting stated per placement: bit 0 near cascade, bit 1 far cascade (sub_82AA3C78).
+    uint8 CastBits = 3;
+    // Stated distances (guest metres): [13] draw D, [16] shadow S, [17] tree LOD L (type-2 placements only).
+    float DrawDistance = 0.0f;
+    float ShadowDistance = 0.0f;
+    float LodDistance = 0.0f;
+    float NearDrawDistance = 0.0f; // [18]: not drawn while the camera is closer than this (guest near fade)
 };
 
 struct FAlbionLevelPropBlock
 {
     FString ModelPath;
+    // A TreeMesh's cast-only shadow model and distance LOD model (type-2 block header paths 1 and 2).
+    FString ShadowModelPath;
+    FString LodModelPath;
     bool bIsFoliage = false;
+    // Type-21 foliage block: stated hard cull distance D (guest metres) and fade fraction (sub_82B202C0).
+    float FoliageDrawDistance = 0.0f;
+    float FoliageFadeFraction = 0.0f;
     TArray<FAlbionLevelPropInstance> Instances;
 };
 
@@ -209,6 +224,7 @@ struct FAlbionDecodedLevelFile
     TArray<FString> WaterPaths;
     TArray<FString> MistPaths;
     TArray<FAlbionLevelPropBlock> PropBlocks;
+    int32 FoliageV11Instances = 0;
 };
 
 struct FAlbionScenarioManifest

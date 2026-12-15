@@ -2053,6 +2053,7 @@ bool FAlbionAssetDecoders::DecodeMdlModel(
 {
     OutModel = FAlbionDecodedModel{};
     OutModel.VirtualPath = VirtualPath;
+    OutModel.bIsTreeMesh = Data.Num() > 78 && Data[77] == 2u;
 
     constexpr int32 BodyStart = 104;
     if (Data.Num() < BodyStart)
@@ -2830,6 +2831,8 @@ bool FAlbionAssetDecoders::DecodeEngineLevelFile(
 
             FAlbionLevelPropBlock Block;
             Block.ModelPath = Paths[0];
+            Block.ShadowModelPath = Paths[1];
+            Block.LodModelPath = Paths[2];
             Block.bIsFoliage = false;
             Block.Instances.Reserve(InstCount);
 
@@ -2873,6 +2876,12 @@ bool FAlbionAssetDecoders::DecodeEngineLevelFile(
                 Inst.PositionUnreal = FAlbionHostBridge::GuestPosToUnreal(FVector(V[0], V[1], V[2]));
                 Inst.RotationUnreal = FQuat(RotMat).GetNormalized();
                 Inst.Scale = FVector(UniformScale);
+                // Flag byte 0 == 0 states "no cast" (0x40); byte 1 != 0 states "no distant cast" (0x80).
+                Inst.CastBits = static_cast<uint8>((F0 != 0 ? 1u : 0u) | ((F0 != 0 && F1 == 0) ? 2u : 0u));
+                Inst.DrawDistance = FMath::IsFinite(V[13]) ? V[13] : 0.0f;
+                Inst.ShadowDistance = FMath::IsFinite(V[16]) ? V[16] : 0.0f;
+                Inst.LodDistance = FMath::IsFinite(V[17]) ? V[17] : 0.0f;
+                Inst.NearDrawDistance = FMath::IsFinite(V[18]) ? V[18] : 0.0f;
                 Block.Instances.Add(Inst);
             }
             if (!Block.ModelPath.IsEmpty() && Block.Instances.Num() > 0)
@@ -2914,18 +2923,39 @@ bool FAlbionAssetDecoders::DecodeEngineLevelFile(
             {
                 return true;
             }
-            if (!R.Skip(68)) return true;
+            // Seven floats (sub_82B202C0): [4] is the draw distance D, [5] the fade fraction; then 40 more bytes.
+            float FolHeader[7] = {};
+            for (int32 f = 0; f < 7; ++f) if (!R.F32(FolHeader[f])) return true;
+            if (!R.Skip(40)) return true;
 
             FAlbionLevelPropBlock Block;
             Block.ModelPath = ModelPath;
             Block.bIsFoliage = true;
+            Block.FoliageDrawDistance = FMath::IsFinite(FolHeader[4]) ? FolHeader[4] : 0.0f;
+            Block.FoliageFadeFraction = FMath::IsFinite(FolHeader[5]) ? FMath::Clamp(FolHeader[5], 0.0f, 1.0f) : 0.0f;
             Block.Instances.Reserve(Loop1Count);
 
             for (uint32 k = 0; k < Loop1Count; ++k)
             {
                 if (Version == 11)
                 {
-                    if (!R.Skip(16 * 4 + 4 + 16)) return true;
+                    // 4x4 row-vector matrix (rows = local axes, row 3 = position), one float, 16 more bytes (Fable 2).
+                    float M[16] = {};
+                    for (int32 j = 0; j < 16; ++j) if (!R.F32(M[j])) return true;
+                    if (!R.Skip(4 + 16)) return true;
+                    FVector AX(M[0], M[1], M[2]), AY(M[4], M[5], M[6]), AZ(M[8], M[9], M[10]);
+                    const double SX = AX.Size(), SY = AY.Size(), SZ = AZ.Size();
+                    if (!FMath::IsFinite(M[12]) || !FMath::IsFinite(M[13]) || !FMath::IsFinite(M[14])) continue;
+                    AX = SX > 1e-6 ? AX / SX : FVector(1, 0, 0);
+                    AY = SY > 1e-6 ? AY / SY : FVector(0, 1, 0);
+                    AZ = SZ > 1e-6 ? AZ / SZ : FVector(0, 0, 1);
+                    FAlbionLevelPropInstance Inst;
+                    Inst.PositionUnreal = FAlbionHostBridge::GuestPosToUnreal(FVector(M[12], M[13], M[14]));
+                    const FQuat GQ(FMatrix(AX, AY, AZ, FVector::ZeroVector));
+                    Inst.RotationUnreal = FAlbionHostBridge::GuestQuatToUnreal(GQ.GetNormalized());
+                    Inst.Scale = FVector(SX > 1e-6 ? SX : 1.0, SY > 1e-6 ? SY : 1.0, SZ > 1e-6 ? SZ : 1.0);
+                    Block.Instances.Add(Inst);
+                    ++OutLevel.FoliageV11Instances;
                 }
                 else
                 {

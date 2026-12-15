@@ -73,6 +73,22 @@ struct FAlbionGuestEntity
     uint32 AppearanceFlags = 0;
 
     bool IsDrawable() const { return (AppearanceFlags & 1u) != 0u && (Alpha * CameraAlpha) > 1e-4f; }
+
+    // The guest's draw test (sub_822112D8): drawable and opacity above 1e-4, except that a PRINCIPAL
+    // (hero, co-op players, dog, or anything attached to them) is never hidden by the camera-occlusion fade.
+    bool IsDrawnFor(bool bPrincipal) const
+    {
+        return (AppearanceFlags & 1u) != 0u && ((Alpha * CameraAlpha) > 1e-4f || (bPrincipal && Alpha >= 1e-4f));
+    }
+};
+
+// One attachment the guest has stated: Child hangs on Parent's dummy (RefiiHostGetAttachments).
+struct FAlbionGuestAttachment
+{
+    uint32 Child = 0;
+    uint32 Parent = 0;
+    int32 Index = 0;
+    uint32 Ticket = 0;
 };
 
 struct FAlbionAchievementUnlock
@@ -709,6 +725,10 @@ public:
     bool TryGetCamera(FAlbionGuestCamera& OutCamera) const;
     bool TryGetCameraPair(FAlbionGuestCamera& OutPrev, FAlbionGuestCamera& OutLive) const;
     uint32 GetEntities(TArray<FAlbionGuestEntity>& OutEntities, uint32& OutUnknown) const;
+    /** Every live attachment the guest has stated (child, parent, dummy index, ticket). */
+    int32 GetAttachments(TArray<FAlbionGuestAttachment>& OutAttachments) const;
+    /** The hero's dog (companion) entity address from the live minimap record, or 0. */
+    uint32 GetCompanionDog() const;
     uint32 GetEntityMorphParts(uint32 EntityAddress, TArray<uint32>& OutHashes, uint32& OutBuilt) const;
     void GetEntityHiddenRegions(uint32 EntityAddress, TMap<uint32, TSet<FString>>& OutRegions) const;
     uint32 GetEntityMeshParts(uint32 EntityAddress, TArray<uint32>& OutHashes, uint32& OutTotal) const;
@@ -918,6 +938,8 @@ private:
     int32 (*FnGetCamera)(float*) = nullptr;
     int32 (*FnGetCameraPair)(float*) = nullptr;
     uint32 (*FnGetEntities)(uint32*, uint32, uint32*, uint32*, uint32, uint32*) = nullptr;
+    uint32 (*FnGetAttachments)(uint32*, uint32, uint8*) = nullptr;
+    uint32 (*FnGetMinimapLive)(uint32*, uint32) = nullptr;
     uint32 (*FnGetEntityMorphParts)(uint32, uint32*, uint32, uint32*) = nullptr;
     uint32 (*FnGetEntityPartHides)(uint32, uint8*, uint32) = nullptr;
     uint32 (*FnGetEntityMeshParts)(uint32, uint32*, uint32, uint32*) = nullptr;

@@ -1,4 +1,7 @@
 #include "AlbionWorldActor.h"
+#include "AlbionSkinnedMeshComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 #include "AlbionAudioComponent.h"
 #include "AlbionGameInstance.h"
 #include "AlbionInputBindings.h"
@@ -113,7 +116,7 @@ AAlbionWorldActor::AAlbionWorldActor()
     PostProcess->Settings.bOverride_AutoExposureMaxBrightness = true;
     PostProcess->Settings.AutoExposureMaxBrightness = 2.60f;
     PostProcess->Settings.bOverride_AutoExposureBias = true;
-    PostProcess->Settings.AutoExposureBias = 0.90f;
+    PostProcess->Settings.AutoExposureBias = DayExposureBias;
     PostProcess->Settings.bOverride_BloomIntensity = true;
     PostProcess->Settings.BloomIntensity = 0.32f;
     PostProcess->Settings.bOverride_BloomThreshold = true;
@@ -157,6 +160,11 @@ UTexture2D* AAlbionWorldActor::CreateTransientBgraTexture(
 void AAlbionWorldActor::BeginPlay()
 {
     Super::BeginPlay();
+    GcDelegateHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddWeakLambda(this, [this]()
+    {
+        LastGarbageCollectAt = FPlatformTime::Seconds();
+        ++GarbageCollectCount;
+    });
 
     // Load cooked Engine PBR, masked, terrain splat, and water materials
     static const TCHAR* CandidateMaterials[] = {
@@ -175,6 +183,10 @@ void AAlbionWorldActor::BeginPlay()
         }
     }
 
+    SurfaceFadeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_AlbionLitFade.M_AlbionLitFade"));
+    MaskedFadeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_AlbionMaskedFade.M_AlbionMaskedFade"));
+    UE_LOG(LogAlbionHost, Display, TEXT("[World] Dithered entity fade materials %s"),
+        (SurfaceFadeMaterial && MaskedFadeMaterial) ? TEXT("loaded") : TEXT("missing (fades fall back to the 50%% camera-fade hide)"));
     if (UMaterialInterface* MaskMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_AlbionMasked.M_AlbionMasked")))
     {
         MaskedMaterial = MaskMat;
@@ -219,6 +231,27 @@ void AAlbionWorldActor::BeginPlay()
     DefaultFlatNormalTex = CreateTransientBgraTexture(1, 1, { 255, 128, 128, 255 }, false, TA_Wrap);
     DefaultWhiteTex      = CreateTransientBgraTexture(1, 1, { 255, 255, 255, 255 }, true,  TA_Wrap);
     DefaultBlackTex      = CreateTransientBgraTexture(1, 1, { 0, 0, 0, 255 },       false, TA_Wrap);
+    {
+        // Soft round sprite for particles whose texture does not resolve: a smooth radial falloff in alpha
+        // (white RGB, tinted by the particle colour) instead of an opaque white square.
+        constexpr int32 GlowSize = 64;
+        TArray<uint8> Glow;
+        Glow.SetNumUninitialized(GlowSize * GlowSize * 4);
+        for (int32 y = 0; y < GlowSize; ++y)
+        {
+            for (int32 x = 0; x < GlowSize; ++x)
+            {
+                const float DX = (static_cast<float>(x) + 0.5f) / GlowSize * 2.0f - 1.0f;
+                const float DY = (static_cast<float>(y) + 0.5f) / GlowSize * 2.0f - 1.0f;
+                const float R = FMath::Sqrt(DX * DX + DY * DY);
+                const float A = FMath::Clamp(FMath::Exp(-R * R * 4.5f) - 0.011f, 0.0f, 1.0f) / (1.0f - 0.011f);
+                uint8* Px = Glow.GetData() + (y * GlowSize + x) * 4;
+                Px[0] = 255; Px[1] = 255; Px[2] = 255;
+                Px[3] = static_cast<uint8>(FMath::RoundToInt(A * 255.0f));
+            }
+        }
+        DefaultParticleGlowTex = CreateTransientBgraTexture(GlowSize, GlowSize, Glow, true, TA_Clamp);
+    }
 
     if (SkyLight)
     {
@@ -298,6 +331,28 @@ void AAlbionWorldActor::BeginPlay()
     bGuestPacedEntitySync = !FParse::Param(FCommandLine::Get(), TEXT("AlbionPerFrameEntitySync"));
     bSkinRateLod = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoSkinRateLod"));
     bStaticMorphEntities = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoStaticMorphEntities"));
+    bStaticSkinnedEntities = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoStaticSkinnedMesh"));
+    bStatedPropShadows = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoStatedPropShadows"));
+    bTreeLod = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoTreeLod"));
+    bBlendNpcMotion = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoNpcMotionBlend"));
+    bBlendNpcChildren = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoNpcChildBlend"));
+    bCameraFadeHide = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoCameraFadeHide"));
+    bDitherFade = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoDitherFade"));
+    bStatedDrawDistances = !FParse::Param(FCommandLine::Get(), TEXT("AlbionNoStatedDrawDistance"));
+    UE_LOG(LogAlbionHost, Display, TEXT("[Perf] Tree _LOD1 distance switching %s"), bTreeLod ? TEXT("enabled") : TEXT("disabled (-AlbionNoTreeLod)"));
+    // TSR at native resolution: a 100% history (Epic quality defaults to 200%) looked identical in A/B crops
+    // and saves ~0.35 ms of GPU per frame at 1280x720 (more at higher resolutions). Override: -AlbionTsrHistory200.
+    if (!FParse::Param(FCommandLine::Get(), TEXT("AlbionTsrHistory200")))
+    {
+        if (IConsoleVariable* TsrHistory = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TSR.History.ScreenPercentage")))
+        {
+            TsrHistory->Set(100.0f, ECVF_SetByCode);
+        }
+    }
+    UE_LOG(LogAlbionHost, Display, TEXT("[Perf] Stated prop shadow casting (foliage off, per-placement flags, tree _shadow proxies) %s"),
+        bStatedPropShadows ? TEXT("enabled") : TEXT("disabled (-AlbionNoStatedPropShadows)"));
+    UE_LOG(LogAlbionHost, Display, TEXT("[Perf] Cached-draw skinned entity meshes %s"),
+        bStaticSkinnedEntities ? TEXT("enabled") : TEXT("disabled (-AlbionNoStaticSkinnedMesh)"));
     UE_LOG(LogAlbionHost, Display, TEXT("[Perf] Static terrain/water meshes %s; guest-paced entity sync %s; skin rate LOD %s; static morph entities %s"),
         bUseStaticTerrainMeshes ? TEXT("enabled") : TEXT("disabled (-AlbionNoStaticTerrain)"),
         bGuestPacedEntitySync ? TEXT("enabled") : TEXT("disabled (-AlbionPerFrameEntitySync)"),
@@ -341,6 +396,7 @@ void AAlbionWorldActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
     ClearRegionMeshes();
     TextureCache.Reset();
     MaterialCache.Reset();
+    MatArgsByMaterial.Reset();
     TextureCutoutFlags.Reset();
     FailedTextures.Reset();
     ModHost.Reset();
@@ -489,6 +545,17 @@ void AAlbionWorldActor::Tick(float DeltaTime)
     if (bPerfRecording)
     {
         PerfSamples.Add(CurrentFramePerf);
+        if (CurrentFramePerf.FrameMs > 16.7f)
+        {
+            // Hitch attribution: FrameMs is the previous frame's wall time; thread/GPU times are the engine's last
+            // completed values, the tick fields are this frame's host work. GC age separates collector stalls.
+            const FPerfFrameSample& H = CurrentFramePerf;
+            UE_LOG(LogAlbionHost, Display, TEXT("[LiveQA][Hitch] '%s' frame=%.2fms GT=%.2f RT=%.2f RHI=%.2f GPU=%.2f | tick=%.2f ent=%.2f(get=%.2f loop=%.2f miss=%.2f(n=%d) create=%.2f skin=%.2f xform=%.2f) guest=%.2f lfx=%.2f ovl=%.2f mod=%.2f | sinceGC=%.2fs gcCount=%d"),
+                *PerfLabel, H.FrameMs, H.GameThreadMs, H.RenderThreadMs, H.RhiThreadMs, H.GpuMs, H.TickTotalMs, H.EntitiesTotalMs,
+                H.EntitiesGetMs, H.EntitiesLoopMs, H.EntitiesMissingMs, H.EntitiesMissingCount, H.EntitiesCreateMs, H.EntitiesSkinMs,
+                H.EntitiesXformMs, H.GuestStepMs, H.LightsFxPtxMs, H.OverlayMs, H.ModGuiMs,
+                LastGarbageCollectAt > 0.0 ? FPlatformTime::Seconds() - LastGarbageCollectAt : -1.0, GarbageCollectCount);
+        }
         if (PerfEndSec > 0.0 && TTickEnd >= PerfEndSec)
         {
             FinishPerfCapture();
@@ -579,6 +646,11 @@ void AAlbionWorldActor::FinishPerfCapture()
     StatField([](const FPerfFrameSample& S){ return S.OverlayMs; }, OvMed, OvP95, D1, D2, D3, D4);
     StatField([](const FPerfFrameSample& S){ return S.BgfEvalMs; }, BgfMed, BgfP95, D1, D2, D3, D4);
     StatField([](const FPerfFrameSample& S){ return S.ModGuiMs; }, MgMed, MgP95, D1, D2, D3, D4);
+    float LoopMed, LoopP95, MissMed, MissP95, TailMed, TailP95, MissCMed, MissCP95;
+    StatField([](const FPerfFrameSample& S){ return S.EntitiesLoopMs; }, LoopMed, LoopP95, D1, D2, D3, D4);
+    StatField([](const FPerfFrameSample& S){ return S.EntitiesMissingMs; }, MissMed, MissP95, D1, D2, D3, D4);
+    StatField([](const FPerfFrameSample& S){ return S.EntitiesTailMs; }, TailMed, TailP95, D1, D2, D3, D4);
+    StatField([](const FPerfFrameSample& S){ return static_cast<float>(S.EntitiesMissingCount); }, MissCMed, MissCP95, D1, D2, D3, D4);
 
     UE_LOG(LogAlbionHost, Display,
         TEXT("[LiveQA][PerfBench] RESULT '%s' | lvl=%s frames=%d elapsed=%.2fs | frameMs(med=%.2f p95=%.2f p99=%.2f min=%.2f max=%.2f avg=%.2f) | fps(med=%.1f p95=%.1f avg=%.1f) | hitches(>16.7ms=%d >33.3ms=%d >50ms=%d)"),
@@ -595,6 +667,9 @@ void AAlbionWorldActor::FinishPerfCapture()
         TEXT("[LiveQA][PerfBench]  ACTOR_TICK(med/p95 ms): Total=%.2f/%.2f Entities=%.2f/%.2f [GetEnt=%.2f/%.2f Xform=%.2f/%.2f Skin=%.2f/%.2f Create=%.2f/%.2f] GuestStep=%.2f/%.2f LightsFxPtx=%.2f/%.2f Overlay=%.2f/%.2f [Bgf=%.2f/%.2f] ModGui=%.2f/%.2f"),
         TickMed, TickP95, EntMed, EntP95, GetEMed, GetEP95, XfMed, XfP95, SkMed, SkP95, CrMed, CrP95,
         StepMed, StepP95, LfxMed, LfxP95, OvMed, OvP95, BgfMed, BgfP95, MgMed, MgP95);
+    UE_LOG(LogAlbionHost, Display,
+        TEXT("[LiveQA][PerfBench]  ENT_PHASES(med/p95 ms): Loop=%.2f/%.2f Missing=%.2f/%.2f (count %.0f/%.0f) Tail=%.2f/%.2f"),
+        LoopMed, LoopP95, MissMed, MissP95, MissCMed, MissCP95, TailMed, TailP95);
     UE_LOG(LogAlbionHost, Display,
         TEXT("[LiveQA][PerfBench]  COUNTS(avg/frame): ents=%.0f rendered=%.0f xformCalls=%.0f skinRigs=%.0f skinUpdated=%.1f skinSections=%.1f skinVerts=%.0f bgfQuads=%.1f staticInst=%d procEnt=%d ismComps=%d"),
         SumEnt / N, SumRend / N, SumXform / N, SumRig / N, SumSkinUp / N, SumSkinSec / N, SumSkinV / N, SumBgfQ / N,
@@ -783,6 +858,10 @@ void AAlbionWorldActor::SyncLighting()
         SunLight->SetCastShadows(false);
         SunLight->SetLightColor(CaveAmb);
         SunLight->SetIntensity(CaveFillIntensity);
+        if (PostProcess && !FMath::IsNearlyEqual(PostProcess->Settings.AutoExposureBias, DayExposureBias, 0.005f))
+        {
+            PostProcess->Settings.AutoExposureBias = DayExposureBias; // caves keep the daytime exposure contract
+        }
 
         if (bSkyModeChanged)
         {
@@ -928,6 +1007,27 @@ void AAlbionWorldActor::SyncLighting()
         DesiredSkyIntensity = 1.65f;
         DesiredSkyCol = FLinearColor(0.68f, 0.78f, 0.95f);
     }
+
+    // Night must read as night. The moon key light stays the atmosphere light and auto exposure would lift a
+    // dim scene straight back to daylight, so deepen with the sun's depth below the horizon: dimmer moon and
+    // sky fill, a cooler sky tint, and a negative exposure bias that stops the eye adapting it away.
+    const float NightFactor = bHaveTod ? FMath::SmoothStep(0.0f, 1.0f, FMath::Clamp((-SunElev - 0.08f) / 0.55f, 0.0f, 1.0f)) : 0.0f;
+    if (NightFactor > 0.0f)
+    {
+        DesiredSunIntensity = FMath::Lerp(DesiredSunIntensity, 2.3f, NightFactor);
+        DesiredSkyIntensity = FMath::Lerp(DesiredSkyIntensity, 1.05f, NightFactor);
+        DesiredSkyCol = FMath::Lerp(DesiredSkyCol, FLinearColor(0.50f, 0.62f, 0.95f, 1.0f), NightFactor * 0.6f);
+        DesiredSunCol = FMath::Lerp(DesiredSunCol, FLinearColor(0.66f, 0.76f, 1.0f, 1.0f), NightFactor * 0.5f);
+    }
+    if (PostProcess)
+    {
+        const float Bias = FMath::Lerp(DayExposureBias, NightExposureBias, NightFactor);
+        if (!FMath::IsNearlyEqual(PostProcess->Settings.AutoExposureBias, Bias, 0.005f))
+        {
+            PostProcess->Settings.AutoExposureBias = Bias;
+        }
+    }
+    LastNightFactor = NightFactor;
 
     SunLight->SetRelativeRotation(DesiredSunRot);
     SunLight->SetIntensity(DesiredSunIntensity);
@@ -1293,10 +1393,21 @@ void AAlbionWorldActor::SyncParticles()
                         PathChars.Add(static_cast<ANSICHAR>(Ch));
                     }
                 }
-                if (PathChars.Num() > 0)
+                // Some groups do not carry an inline path in this slot (the words are other data). Accept only a
+                // plausible printable asset path; otherwise fall through to the texture key's hash.
+                bool bPlausible = PathChars.Num() >= 4;
+                for (const ANSICHAR Ch : PathChars)
+                {
+                    if (Ch < 0x20 || Ch > 0x7E) { bPlausible = false; break; }
+                }
+                if (bPlausible)
                 {
                     FUTF8ToTCHAR Conv(PathChars.GetData(), PathChars.Num());
                     TexPath = FString(Conv.Length(), Conv.Get());
+                    if (!TexPath.Contains(TEXT("\\")) && !TexPath.Contains(TEXT("/")) && !TexPath.Contains(TEXT(".")))
+                    {
+                        TexPath.Reset();
+                    }
                 }
             }
             if (TexPath.IsEmpty() && TexKey != 0u)
@@ -1451,7 +1562,18 @@ void AAlbionWorldActor::SyncParticles()
                 {
                     bool bDummyCut = false;
                     UTexture2D* PTex = TexPath.IsEmpty() ? nullptr : GetOrLoadTexture(TexPath, true, bDummyCut);
-                    Mid->SetTextureParameterValue(TEXT("ParticleTex"), PTex ? PTex : DefaultWhiteTex.Get());
+                    if (!PTex)
+                    {
+                        static TSet<FString> LoggedMissingParticleTex;
+                        const FString Key = FString::Printf(TEXT("%s|%08X"), *TexPath, TexKey);
+                        if (!LoggedMissingParticleTex.Contains(Key))
+                        {
+                            LoggedMissingParticleTex.Add(Key);
+                            UE_LOG(LogAlbionHost, Display, TEXT("[Particles] texture unresolved (soft glow fallback): path='%s' key=0x%08X texCount=%d additive=%d"),
+                                *TexPath, TexKey, TexCount, bAdditive ? 1 : 0);
+                        }
+                    }
+                    Mid->SetTextureParameterValue(TEXT("ParticleTex"), PTex ? PTex : (DefaultParticleGlowTex ? DefaultParticleGlowTex.Get() : DefaultWhiteTex.Get()));
                     ParticleMaterials.Add(Addr, Mid);
                     ParticleMaterialKeys.Add(Addr, MatSig);
                     Comp->SetMaterial(0, Mid);
@@ -3236,8 +3358,18 @@ void AAlbionWorldActor::LiveQaLogState(const FString& Label, float NearRadiusMet
     uint32 PScr = 999, PMod = 0, PMode = 0, PTab = 0, IGScr = 0, IGCur = 0;
     const bool bP = Bridge.IsInGame() && Bridge.TryGetPauseState(PScr, PMod, PMode, PTab);
     const bool bIG = Bridge.IsInGame() && Bridge.TryGetInGameScreen(IGScr, IGCur);
+    int32 UnposedRigs = 0, UnposedNear = 0;
+    for (const TPair<uint32, FAlbionEntityRigData>& RigPair : EntityRigs)
+    {
+        if (RigPair.Value.bHasSkinned && !RigPair.Value.bAppliedPoseOnce)
+        {
+            ++UnposedRigs;
+            const FAlbionEntityTransformCache* Tf = EntityLastTransforms.Find(RigPair.Key);
+            if (Tf && Tf->bValid && FVector::DistSquared(Tf->Pos, LastValidCameraPos) <= FMath::Square(3800.0)) ++UnposedNear;
+        }
+    }
     UE_LOG(LogAlbionHost, Display,
-        TEXT("[LiveQA][State] '%s' | inGame=%d worldActive=%d worldReady=%d | lvl=%s/%s/%s(ok=%d) change(ok=%d world=%s level=%s ent=%s state=%u travel=%u full=%d) loading(ok=%d mgr=%u scr=%u fade=%.2f req=%d done=%d) | hero=0x%X gold=%d hp=%.1f/%.1f inv=%d cantDie=%d pos=(%.2f,%.2f,%.2f,ok=%d) | pause=%d(scr=%u mod=%u mode=%u tab=%u optPage=%d) ig=%d(%u cur=%u) | ents=%d rendered=%d skinned=%d | camSnap=(maxDeg=%.1f maxJumpCm=%.1f cuts=%d) heroBlendFrames=%d | hud=(fade=%d topBox=%d sprites=%d/%d reticule=%d(prog=%.2f mode=%u aim=0x%X) expr=%d(run=%d pip=%.2f band=%d) dispBox=0x%X(kind=%d) preview=0x%X bgfQuads=%d bgfScr=%d bgfTop=%d bgfFill=%d bgfWhl=%d bgfTxt=%d bgfClip=%d told=%llu/%llu/%d fonts=%d) | video=%d"),
+        TEXT("[LiveQA][State] '%s' | inGame=%d worldActive=%d worldReady=%d | lvl=%s/%s/%s(ok=%d) change(ok=%d world=%s level=%s ent=%s state=%u travel=%u full=%d) loading(ok=%d mgr=%u scr=%u fade=%.2f req=%d done=%d) | hero=0x%X gold=%d hp=%.1f/%.1f inv=%d cantDie=%d pos=(%.2f,%.2f,%.2f,ok=%d) | pause=%d(scr=%u mod=%u mode=%u tab=%u optPage=%d) ig=%d(%u cur=%u) | ents=%d rendered=%d skinned=%d | camSnap=(maxDeg=%.1f maxJumpCm=%.1f cuts=%d) heroBlendFrames=%d npcBlendFrames=%d attachBlendFrames=%d attach=%d dog=0x%X rigMapFail=%d unposedRigs=%d/%d (near38m=%d) fadeSwaps=%d staticFades=%d | hud=(fade=%d topBox=%d sprites=%d/%d reticule=%d(prog=%.2f mode=%u aim=0x%X) expr=%d(run=%d pip=%.2f band=%d) dispBox=0x%X(kind=%d) preview=0x%X bgfQuads=%d bgfScr=%d bgfTop=%d bgfFill=%d bgfWhl=%d bgfTxt=%d bgfClip=%d told=%llu/%llu/%d fonts=%d) | video=%d"),
         *Label, Bridge.IsInGame() ? 1 : 0, Bridge.WorldIsActive() ? 1 : 0, Bridge.WorldIsReady() ? 1 : 0,
         *Lvl.World, *Lvl.Level, *Lvl.Entrance, bLvl ? 1 : 0,
         bChg ? 1 : 0, *Chg.World, *Chg.Level, *Chg.Entrance, Chg.State, Chg.TravelType, Chg.bFullLoad ? 1 : 0,
@@ -3245,7 +3377,8 @@ void AAlbionWorldActor::LiveQaLogState(const FString& Label, float NearRadiusMet
         V.Hero, V.Gold, V.Health, V.MaxHealth, V.bInvulnerable ? 1 : 0, V.bCantDie ? 1 : 0, Hero.X, Hero.Y, Hero.Z, bHeroPos ? 1 : 0,
         bP ? 1 : 0, PScr, PMod, PMode, PTab, ActiveOptionsPage, bIG ? 1 : 0, IGScr, IGCur,
         ScratchEntities.Num(), (EntityComponents.Num() + StaticEntityInstances.Num()), ActiveSkinnedRigs,
-        LiveQaMaxCamAngSnapDeg, LiveQaMaxCamPosJumpCm, LiveQaCameraCutCount, LiveQaInterpolatedHeroFrames,
+        LiveQaMaxCamAngSnapDeg, LiveQaMaxCamPosJumpCm, LiveQaCameraCutCount, LiveQaInterpolatedHeroFrames, LiveQaInterpolatedNpcFrames,
+        LiveQaAttachedBlendFrames, AttachParentByChild.Num(), LastCompanionDogAddress, RigMapFailures, UnposedRigs, EntityRigs.Num(), UnposedNear, EntityFadeSwaps, StaticFadeStarts,
         bLastScreenFadeCovering ? 1 : 0, bLastTopBoxPresent ? 1 : 0, LastProjectedWorldMarkerCount, LastRawWorldSpriteCount,
         bLastReticuleActive ? 1 : 0, LastReticuleProgress, LastReticuleMode, LastReticuleAimObj,
         bLastExpressionMeterUp ? 1 : 0, bLastExpressionPipRunning ? 1 : 0, LastExpressionPipPos, LastExpressionBand,
@@ -5011,6 +5144,104 @@ void AAlbionWorldActor::TickLiveQaScript(float DeltaTime, uint32& InOutButtons, 
             NextCmd();
             continue;
         }
+        if (Cmd == TEXT("propsnear"))
+        {
+            // propsnear <guestX> <guestY> <guestZ> <radiusM>: level prop instances near a point, with model and rotation.
+            const FVector PG(FCString::Atod(*Arg(1, TEXT("0"))), FCString::Atod(*Arg(2, TEXT("0"))), FCString::Atod(*Arg(3, TEXT("0"))));
+            const double RadiusCm = FCString::Atod(*Arg(4, TEXT("5"))) * 100.0;
+            const FVector PUE = FAlbionHostBridge::GuestPosToUnreal(PG);
+            int32 Shown = 0;
+            for (const TPair<TObjectPtr<UInstancedStaticMeshComponent>, FString>& Pair : PropISMModelPaths)
+            {
+                UInstancedStaticMeshComponent* Ism = Pair.Key.Get();
+                if (!Ism) continue;
+                for (int32 i = 0; i < Ism->GetInstanceCount() && Shown < 4000; ++i)
+                {
+                    FTransform InstTf;
+                    if (!Ism->GetInstanceTransform(i, InstTf, true)) continue;
+                    const double D = FVector::Dist(InstTf.GetLocation(), PUE);
+                    if (D > RadiusCm) continue;
+                    ++Shown;
+                    const FRotator R = InstTf.Rotator();
+                    UE_LOG(LogAlbionHost, Display, TEXT("[LiveQA][PropsNear] %.2f m %s rot=(P%.1f Y%.1f R%.1f) scale=%.2f shadowOnly=%d"),
+                        D / 100.0, *Pair.Value, R.Pitch, R.Yaw, R.Roll, InstTf.GetScale3D().X, Ism->bRenderInMainPass ? 0 : 1);
+                }
+            }
+            for (const TPair<uint32, TObjectPtr<UProceduralMeshComponent>>& Fx : FxMeshComponents)
+            {
+                const UProceduralMeshComponent* C = Fx.Value.Get();
+                if (!C || !C->IsVisible()) continue;
+                const double D = FVector::Dist(C->Bounds.Origin, PUE);
+                if (D > RadiusCm + C->Bounds.SphereRadius) continue;
+                FString Path;
+                if (BnkFs.IsValid()) BnkFs->ResolveHash(Fx.Key, Path);
+                UE_LOG(LogAlbionHost, Display, TEXT("[LiveQA][PropsNear] FX key=0x%08X '%s' center %.2f m radius %.2f m"), Fx.Key, *Path, D / 100.0, C->Bounds.SphereRadius / 100.0);
+            }
+            for (UMeshComponent* W : WaterComponents)
+            {
+                if (!W) continue;
+                const double D = FVector::Dist(W->Bounds.Origin, PUE);
+                if (D > RadiusCm + W->Bounds.SphereRadius) continue;
+                UE_LOG(LogAlbionHost, Display, TEXT("[LiveQA][PropsNear] WATER %s center %.2f m radius %.2f m z=%.1f"), *W->GetName(), D / 100.0, W->Bounds.SphereRadius / 100.0, W->Bounds.Origin.Z / 100.0);
+            }
+            NextCmd();
+            continue;
+        }
+        if (Cmd == TEXT("entparts"))
+        {
+            // entparts <guestX> <guestY> <guestZ> <radiusM>: part lists (resolved model paths) of entities near a point.
+            const FVector PG(FCString::Atod(*Arg(1, TEXT("0"))), FCString::Atod(*Arg(2, TEXT("0"))), FCString::Atod(*Arg(3, TEXT("0"))));
+            const double R = FCString::Atod(*Arg(4, TEXT("3")));
+            for (const FAlbionGuestEntity& E : ScratchEntities)
+            {
+                if (E.Address == 0 || FVector::Dist(E.Position, PG) > R) continue;
+                TArray<uint32> Parts;
+                uint32 Built = 0, Total = 0;
+                Bridge.GetEntityMorphParts(E.Address, Parts, Built);
+                const TCHAR* Kind = TEXT("morph");
+                if (Parts.Num() == 0) { Bridge.GetEntityMeshParts(E.Address, Parts, Total); Kind = TEXT("mesh"); }
+                FString ModelPath;
+                if (E.ModelHash && BnkFs.IsValid()) BnkFs->ResolveHash(E.ModelHash, ModelPath);
+                UE_LOG(LogAlbionHost, Display, TEXT("[LiveQA][EntParts] 0x%08X pos=(%.2f,%.2f,%.2f) model='%s' kind=%s parts=%d static=%d proc=%d drawable=%d alpha=%.3f camAlpha=%.3f appFlags=0x%X parent=0x%08X"),
+                    E.Address, E.Position.X, E.Position.Y, E.Position.Z, *ModelPath, Kind, Parts.Num(),
+                    StaticEntityInstances.Contains(E.Address) ? 1 : 0, EntityComponents.Contains(E.Address) ? 1 : 0, E.IsDrawable() ? 1 : 0,
+                    E.Alpha, E.CameraAlpha, E.AppearanceFlags, AttachParentByChild.FindRef(E.Address));
+                for (const uint32 H : Parts)
+                {
+                    FString Path;
+                    if (BnkFs.IsValid()) BnkFs->ResolveHash(H, Path);
+                    UE_LOG(LogAlbionHost, Display, TEXT("[LiveQA][EntParts]   0x%08X %s"), H, *Path);
+                }
+            }
+            NextCmd();
+            continue;
+        }
+        if (Cmd == TEXT("heroparts"))
+        {
+            // Lists the hero's decoded parts and each section's material/textures (visual accuracy audits).
+            const uint32 HeroAddr = LastSyncHeroAddress;
+            const FAlbionEntityRigData* Rig = EntityRigs.Find(HeroAddr);
+            UE_LOG(LogAlbionHost, Display, TEXT("[LiveQA][HeroParts] hero=0x%08X rig=%d"), HeroAddr, Rig ? 1 : 0);
+            if (Rig)
+            {
+                int32 SecIdx = 0;
+                for (const TSharedPtr<FAlbionDecodedModel>& M : Rig->Models)
+                {
+                    if (!M.IsValid()) continue;
+                    UE_LOG(LogAlbionHost, Display, TEXT("[LiveQA][HeroParts] model=%s bones=%d sections=%d"), *M->VirtualPath, M->Bones.Num(), M->Sections.Num());
+                    for (const FAlbionMeshSection& Sec : M->Sections)
+                    {
+                        if (Sec.Triangles.Num() < 3) continue;
+                        UE_LOG(LogAlbionHost, Display, TEXT("[LiveQA][HeroParts]   sec=%d mat='%s' diff='%s' norm='%s' spec='%s' tris=%d skinned=%d cloth=%d"),
+                            SecIdx, *Sec.MaterialName, *Sec.DiffuseTexturePath, *Sec.NormalTexturePath, *Sec.SpecularTexturePath,
+                            Sec.Triangles.Num() / 3, Sec.bIsSkinned ? 1 : 0, Sec.bHasCloth ? 1 : 0);
+                        ++SecIdx;
+                    }
+                }
+            }
+            NextCmd();
+            continue;
+        }
         if (Cmd == TEXT("perfbench"))
         {
             // The generic prologue above already set bLiveQaCmdActive for this command, so a dedicated
@@ -5647,6 +5878,7 @@ void AAlbionWorldActor::ClearRegionMeshes()
         if (Comp) Comp->DestroyComponent();
     }
     PropISMComponents.Reset();
+    PropISMModelPaths.Reset();
     TotalStaticPropInstances = 0;
 
     for (auto& Pair : FxMeshComponents)
@@ -5687,6 +5919,10 @@ void AAlbionWorldActor::ClearRegionMeshes()
         if (Pair.Value) Pair.Value->DestroyComponent();
     }
     StaticEntityISMs.Reset();
+    for (TPair<uint32, FAlbionStaticEntityInstance>& FadePair : StaticEntityInstances)
+    {
+        ReleaseStaticEntityFade(FadePair.Value, false);
+    }
     StaticEntityInstances.Reset();
     // Keep StaticModelMeshCache and PropStaticMeshCache persistent across region transitions:
     // models are keyed by globally unique BNK hash/path and share persistent MaterialCache/TextureCache,
@@ -5973,19 +6209,21 @@ UMaterialInterface* AAlbionWorldActor::GetOrCreateMaterialForSection(
     const FString& EmissivePath,
     float EmissiveScale,
     bool bForceMasked,
-    bool bAllowCutout)
+    bool bAllowCutout,
+    bool bFade)
 {
     if (!SurfaceMaterial) return nullptr;
+    if (bFade && (!SurfaceFadeMaterial || !MaskedFadeMaterial)) bFade = false;
     if (DiffusePath.IsEmpty() && NormalPath.IsEmpty() && SpecularPath.IsEmpty() && EmissivePath.IsEmpty())
     {
-        return SurfaceMaterial;
+        return bFade ? SurfaceFadeMaterial.Get() : SurfaceMaterial.Get();
     }
 
     bool bCutout = false;
     UTexture2D* DiffTex = DiffusePath.IsEmpty() ? nullptr : GetOrLoadTexture(DiffusePath, true, bCutout);
     if (!DiffTex && NormalPath.IsEmpty() && SpecularPath.IsEmpty() && EmissivePath.IsEmpty())
     {
-        return SurfaceMaterial;
+        return bFade ? SurfaceFadeMaterial.Get() : SurfaceMaterial.Get();
     }
 
     const bool bUseMasked = (bForceMasked || (bAllowCutout && bCutout)) && MaskedMaterial != nullptr;
@@ -5996,16 +6234,23 @@ UMaterialInterface* AAlbionWorldActor::GetOrCreateMaterialForSection(
         *FAlbionBnkFileSystem::NormalizeVirtualPath(SpecularPath),
         *FAlbionBnkFileSystem::NormalizeVirtualPath(EmissivePath),
         EmQ,
-        bUseMasked ? TEXT('M') : TEXT('O'));
+        bUseMasked ? (bFade ? TEXT('m') : TEXT('M')) : (bFade ? TEXT('o') : TEXT('O')));
 
     if (TObjectPtr<UMaterialInstanceDynamic>* Cached = MaterialCache.Find(CacheKey))
     {
         return Cached->Get();
     }
 
-    UMaterialInterface* BaseMat = bUseMasked ? MaskedMaterial.Get() : SurfaceMaterial.Get();
+    UMaterialInterface* BaseMat = bFade ? (bUseMasked ? MaskedFadeMaterial.Get() : SurfaceFadeMaterial.Get())
+                                        : (bUseMasked ? MaskedMaterial.Get() : SurfaceMaterial.Get());
     UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMat, this);
     if (!Mid) return BaseMat;
+    if (!bFade)
+    {
+        FAlbionMatArgs& Args = MatArgsByMaterial.FindOrAdd(Mid);
+        Args.Diff = DiffusePath; Args.Norm = NormalPath; Args.Spec = SpecularPath; Args.Emis = EmissivePath;
+        Args.EmScale = EmissiveScale; Args.bForceMasked = bForceMasked; Args.bAllowCutout = bAllowCutout;
+    }
 
     Mid->SetTextureParameterValue(TEXT("BaseColorTex"), DiffTex ? DiffTex : DefaultWhiteTex.Get());
     Mid->SetVectorParameterValue(TEXT("TintColor"), FLinearColor::White);
@@ -6654,6 +6899,12 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
     // identical stock geometry, PBR materials, foliage alpha-cutout, shadows, and instance transforms.
     int32 StaticPropInsts = 0;
     int32 FoliageInsts = 0;
+    int32 TreeShadowProxyInsts = 0;
+    int32 TreeLodInsts = 0;
+    int32 TreeBlockCount = 0, TreeBlocksWithLod = 0;
+    TArray<float> FoliageDrawSamples, StaticDrawSamples;
+    int32 NearDrawInsts = 0;
+    TArray<float> TreeLodSamples, TreeDrawSamples, TreeShadowSamples;
     int32 DecodedBlocks = 0;
     int32 FailedBlocks = 0;
     TArray<FString> SampleFailedPaths;
@@ -6762,7 +7013,12 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
         struct FPropGroup
         {
             FString NormModelPath;
+            FString MeshKey;
             bool bIsFoliage = false;
+            bool bCastShadow = true;
+            bool bShadowOnly = false;
+            int32 InstMinDrawCm = 0;  // per-instance GPU distance cull (tree main/LOD bands)
+            int32 InstEndCullCm = 0;
             TSharedPtr<FAlbionDecodedModel> Model;
             TArray<FTransform> Transforms;
         };
@@ -6787,26 +7043,70 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
             ++DecodedBlocks;
 
             const FString NormPath = FAlbionBnkFileSystem::NormalizeVirtualPath(Block.ModelPath);
-            const FString GroupKey = NormPath + (Block.bIsFoliage ? TEXT("|F") : TEXT("|S"));
-            FPropGroup& Group = PropGroups.FindOrAdd(GroupKey);
-            if (!Group.Model.IsValid())
+            const FString MeshKey = NormPath + (Block.bIsFoliage ? TEXT("|F") : TEXT("|S"));
+
+            // The guest's casting contract (Engine_LevelProps.MarkCasting): foliage blocks cast nothing,
+            // a placement whose flags say "no cast" casts nothing, and a TreeMesh casts only through its
+            // cast-only `_shadow` model, never through its main model.
+            TSharedPtr<FAlbionDecodedModel> ShadowModel;
+            if (bStatedPropShadows && !Block.bIsFoliage && Model->bIsTreeMesh && !Block.ShadowModelPath.IsEmpty())
             {
-                Group.NormModelPath = NormPath;
-                Group.bIsFoliage = Block.bIsFoliage;
-                Group.Model = Model;
-                if (!PropStaticMeshCache.Contains(GroupKey))
+                if (!GetOrDecodeModel(Block.ShadowModelPath, ShadowModel) || !ShadowModel.IsValid()) ShadowModel.Reset();
+            }
+            const bool bTreeShadowProxy = ShadowModel.IsValid();
+
+            auto GroupFor = [&](const FString& InNorm, const FString& InMeshKey, const TSharedPtr<FAlbionDecodedModel>& InModel,
+                                bool bCast, bool bShadowOnly, int32 MinDrawCm = 0, int32 EndCullCm = 0) -> FPropGroup&
+            {
+                FString GroupKey = InMeshKey + (bShadowOnly ? TEXT("|SH") : (bCast ? TEXT("|C") : TEXT("|N")));
+                if (MinDrawCm > 0 || EndCullCm > 0) GroupKey += FString::Printf(TEXT("|R%d-%d"), MinDrawCm, EndCullCm);
+                FPropGroup& Group = PropGroups.FindOrAdd(GroupKey);
+                if (!Group.Model.IsValid())
                 {
-                    for (const FAlbionMeshSection& Sec : Model->Sections)
+                    Group.NormModelPath = InNorm;
+                    Group.MeshKey = InMeshKey;
+                    Group.bIsFoliage = Block.bIsFoliage;
+                    Group.bCastShadow = bCast || bShadowOnly;
+                    Group.bShadowOnly = bShadowOnly;
+                    Group.Model = InModel;
+                    Group.InstMinDrawCm = MinDrawCm;
+                    Group.InstEndCullCm = EndCullCm;
+                    if (!bShadowOnly && !PropStaticMeshCache.Contains(InMeshKey))
                     {
-                        if (!Sec.DiffuseTexturePath.IsEmpty()) PropTexReqs.Add({ Sec.DiffuseTexturePath, true });
-                        if (!Sec.NormalTexturePath.IsEmpty()) PropTexReqs.Add({ Sec.NormalTexturePath, false });
-                        if (!Sec.SpecularTexturePath.IsEmpty()) PropTexReqs.Add({ Sec.SpecularTexturePath, false });
-                        if (!Sec.EmissiveTexturePath.IsEmpty()) PropTexReqs.Add({ Sec.EmissiveTexturePath, true });
+                        for (const FAlbionMeshSection& Sec : InModel->Sections)
+                        {
+                            if (!Sec.DiffuseTexturePath.IsEmpty()) PropTexReqs.Add({ Sec.DiffuseTexturePath, true });
+                            if (!Sec.NormalTexturePath.IsEmpty()) PropTexReqs.Add({ Sec.NormalTexturePath, false });
+                            if (!Sec.SpecularTexturePath.IsEmpty()) PropTexReqs.Add({ Sec.SpecularTexturePath, false });
+                            if (!Sec.EmissiveTexturePath.IsEmpty()) PropTexReqs.Add({ Sec.EmissiveTexturePath, true });
+                        }
                     }
                 }
-            }
+                return Group;
+            };
 
-            Group.Transforms.Reserve(Group.Transforms.Num() + Block.Instances.Num());
+            const FString ShadowNorm = bTreeShadowProxy ? FAlbionBnkFileSystem::NormalizeVirtualPath(Block.ShadowModelPath) : FString();
+
+            // TreeMesh distance LOD (guest sub_82208310 via upstream Engine_PropDrawRange): the main model below L,
+            // the `_LOD1` model from 0.75*L to max(L, D), both drawn in the band between. Applied per instance by
+            // GPU instance culling (ISM InstanceMinDrawDistance / InstanceEndCullDistance).
+            TSharedPtr<FAlbionDecodedModel> LodModel;
+            if (bTreeLod && !Block.bIsFoliage && Model->bIsTreeMesh && !Block.LodModelPath.IsEmpty())
+            {
+                if (!GetOrDecodeModel(Block.LodModelPath, LodModel) || !LodModel.IsValid()) LodModel.Reset();
+            }
+            const FString LodNorm = LodModel.IsValid() ? FAlbionBnkFileSystem::NormalizeVirtualPath(Block.LodModelPath) : FString();
+            if (!Block.bIsFoliage && Model->bIsTreeMesh)
+            {
+                ++TreeBlockCount;
+                if (!Block.LodModelPath.IsEmpty()) ++TreeBlocksWithLod;
+                for (const FAlbionLevelPropInstance& TI : Block.Instances)
+                {
+                    TreeLodSamples.Add(TI.LodDistance);
+                    TreeDrawSamples.Add(TI.DrawDistance);
+                    TreeShadowSamples.Add(TI.ShadowDistance);
+                }
+            }
             for (const FAlbionLevelPropInstance& Inst : Block.Instances)
             {
                 if (Block.bIsFoliage)
@@ -6818,7 +7118,50 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
                 {
                     ++StaticPropInsts;
                 }
-                Group.Transforms.Emplace(Inst.RotationUnreal, Inst.PositionUnreal, FVector(Inst.Scale));
+                const FTransform Tf(Inst.RotationUnreal, Inst.PositionUnreal, FVector(Inst.Scale));
+                // Stated draw distance (guest contract): foliage blocks cut hard at the block's D; static
+                // placements are drawn to their own D (Engine_PropDrawRange). Bucketed to 4 m so groups stay merged.
+                int32 StatedEndCm = 0;
+                int32 StatedNearCm = 0;
+                if (bStatedDrawDistances)
+                {
+                    if (!Block.bIsFoliage && !Model->bIsTreeMesh && Inst.NearDrawDistance >= 1.0f && Inst.NearDrawDistance < 500.0f)
+                    {
+                        StatedNearCm = FMath::FloorToInt(Inst.NearDrawDistance) * 100;
+                        ++NearDrawInsts;
+                    }
+                    const float StatedD = Block.bIsFoliage ? Block.FoliageDrawDistance : (Model->bIsTreeMesh ? 0.0f : Inst.DrawDistance);
+                    if (StatedD >= 5.0f && StatedD < 4000.0f)
+                    {
+                        StatedEndCm = FMath::CeilToInt(StatedD / 4.0f) * 400;
+                        (Block.bIsFoliage ? FoliageDrawSamples : StaticDrawSamples).Add(StatedD);
+                    }
+                }
+                const bool bStatedCast = !bStatedPropShadows || (!Block.bIsFoliage && (Inst.CastBits & 1u) != 0);
+                if (LodModel.IsValid())
+                {
+                    const float L = FMath::Max(0.0f, Inst.LodDistance);
+                    const float D = FMath::Max(Inst.DrawDistance, L);
+                    const int32 LCm = FMath::RoundToInt(L * 100.0f);
+                    const int32 EndCm = D > 0.0f ? FMath::RoundToInt(D * 100.0f) : 0;
+                    if (LCm > 0)
+                    {
+                        GroupFor(NormPath, MeshKey, Model, bStatedCast && !bTreeShadowProxy, false, 0, LCm).Transforms.Add(Tf);
+                    }
+                    GroupFor(LodNorm, LodNorm + TEXT("|S"), LodModel, bStatedCast && !bTreeShadowProxy, false,
+                        FMath::RoundToInt(LCm * 0.75f), EndCm).Transforms.Add(Tf);
+                    ++TreeLodInsts;
+                }
+                else
+                {
+                    GroupFor(NormPath, MeshKey, Model, bStatedCast && !bTreeShadowProxy, false, StatedNearCm,
+                        StatedEndCm > 0 ? StatedEndCm : (StatedNearCm > 0 ? 4000000 : 0)).Transforms.Add(Tf);
+                }
+                if (bTreeShadowProxy && (Inst.CastBits & 1u) != 0)
+                {
+                    GroupFor(ShadowNorm, ShadowNorm + TEXT("|S"), ShadowModel, true, true).Transforms.Add(Tf);
+                    ++TreeShadowProxyInsts;
+                }
             }
         }
 
@@ -6833,7 +7176,7 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
         for (const auto& Pair : PropGroups)
         {
             if (Pair.Value.Transforms.Num() == 0) continue;
-            if (UStaticMesh* SM = GetOrBuildPropStaticMesh(Pair.Value.NormModelPath, Pair.Value.Model, Pair.Value.bIsFoliage))
+            if (UStaticMesh* SM = GetOrBuildPropStaticMesh(Pair.Value.NormModelPath, Pair.Value.Model, Pair.Value.bIsFoliage && !Pair.Value.bShadowOnly))
             {
                 GroupMeshes.Add(Pair.Key, SM);
             }
@@ -6843,7 +7186,7 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
         // 5d. Spawn spatially chunked UInstancedStaticMeshComponents populated BEFORE RegisterComponent()
         const double TPropInstStart = FPlatformTime::Seconds();
         constexpr double CoarseCellCm = 9600.0; // 96m cells for frustum culling high-count foliage
-        auto SpawnPropISM = [&](UStaticMesh* Mesh, const TArray<FTransform>& Transforms)
+        auto SpawnPropISM = [&](UStaticMesh* Mesh, const TArray<FTransform>& Transforms, const FPropGroup& Group)
         {
             if (!Mesh || Transforms.Num() == 0) return;
             UInstancedStaticMeshComponent* ISM = NewObject<UInstancedStaticMeshComponent>(this);
@@ -6851,10 +7194,29 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
             ISM->SetMobility(EComponentMobility::Movable);
             ISM->SetStaticMesh(Mesh);
             ConfigureVisualMeshComponent(ISM);
-            ApplySmallMeshPerfSettings(ISM, Mesh, /*bAllowDistanceCull=*/true);
+            if (Group.bShadowOnly)
+            {
+                // Cast-only tree proxy: drawn by the shadow cascades alone.
+                ISM->SetCastShadow(true);
+                ISM->SetRenderInMainPass(false);
+                ISM->SetRenderInDepthPass(false);
+                ISM->bCastHiddenShadow = false;
+            }
+            else
+            {
+                ApplySmallMeshPerfSettings(ISM, Mesh, /*bAllowDistanceCull=*/Group.InstEndCullCm <= 0);
+                if (!Group.bCastShadow) ISM->SetCastShadow(false);
+            }
+            if (Group.InstEndCullCm > 0)
+            {
+                ISM->InstanceMinDrawDistance = Group.InstMinDrawCm;
+                ISM->InstanceStartCullDistance = Group.InstEndCullCm;
+                ISM->InstanceEndCullDistance = Group.InstEndCullCm;
+            }
             ISM->AddInstances(Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/false);
             ISM->RegisterComponent();
             PropISMComponents.Add(ISM);
+            PropISMModelPaths.Add(ISM, Group.NormModelPath);
         };
 
         for (const auto& Pair : PropGroups)
@@ -6864,7 +7226,7 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
             const TArray<FTransform>& AllTfs = Pair.Value.Transforms;
             if (AllTfs.Num() <= 64)
             {
-                SpawnPropISM(Mesh, AllTfs);
+                SpawnPropISM(Mesh, AllTfs, Pair.Value);
             }
             else
             {
@@ -6880,7 +7242,7 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
                 }
                 for (const auto& CellPair : CoarseCells)
                 {
-                    SpawnPropISM(Mesh, CellPair.Value);
+                    SpawnPropISM(Mesh, CellPair.Value, Pair.Value);
                 }
             }
         }
@@ -6888,6 +7250,19 @@ void AAlbionWorldActor::LoadRegionAssets(const FString& WorldName, const FString
     }
 
     TotalStaticPropInstances = StaticPropInsts + FoliageInsts;
+    UE_LOG(LogAlbionHost, Display, TEXT("[World] Prop shadows: %s, tree shadow proxy instances=%d, tree LOD instances=%d"),
+        bStatedPropShadows ? TEXT("stated") : TEXT("all cast"), TreeShadowProxyInsts, TreeLodInsts);
+    {
+        auto Pct = [](TArray<float>& V, float P) { if (V.IsEmpty()) return 0.0f; V.Sort(); return V[FMath::Clamp(static_cast<int32>(P * (V.Num() - 1)), 0, V.Num() - 1)]; };
+        UE_LOG(LogAlbionHost, Display, TEXT("[World] Trees: blocks=%d withLod=%d placements=%d | L(min/p10/med/p90)=%.1f/%.1f/%.1f/%.1f D(med)=%.1f S(med)=%.1f"),
+            TreeBlockCount, TreeBlocksWithLod, TreeLodSamples.Num(),
+            Pct(TreeLodSamples, 0.0f), Pct(TreeLodSamples, 0.1f), Pct(TreeLodSamples, 0.5f), Pct(TreeLodSamples, 0.9f),
+            Pct(TreeDrawSamples, 0.5f), Pct(TreeShadowSamples, 0.5f));
+        UE_LOG(LogAlbionHost, Display, TEXT("[World] Stated draw distances: foliage n=%d D(min/med/max)=%.0f/%.0f/%.0f | static n=%d D(min/p10/med/p90)=%.0f/%.0f/%.0f/%.0f | foliageV11=%d nearDraw=%d"),
+            FoliageDrawSamples.Num(), Pct(FoliageDrawSamples, 0.0f), Pct(FoliageDrawSamples, 0.5f), Pct(FoliageDrawSamples, 1.0f),
+            StaticDrawSamples.Num(), Pct(StaticDrawSamples, 0.0f), Pct(StaticDrawSamples, 0.1f), Pct(StaticDrawSamples, 0.5f), Pct(StaticDrawSamples, 0.9f),
+            DecLevel.FoliageV11Instances, NearDrawInsts);
+    }
     const double TSkyStart = FPlatformTime::Seconds();
     if (SkyLight)
     {
@@ -6970,6 +7345,10 @@ void AAlbionWorldActor::BuildProceduralMeshFromModels(UProceduralMeshComponent* 
 {
     if (!Comp) return;
     Comp->ClearAllMeshSections();
+    if (UAlbionSkinnedMeshComponent* Skinned = Cast<UAlbionSkinnedMeshComponent>(Comp))
+    {
+        Skinned->ResetSkinnedPoses();
+    }
     int32 SecIdx = 0;
     for (const TSharedPtr<FAlbionDecodedModel>& Model : Models)
     {
@@ -6980,11 +7359,121 @@ void AAlbionWorldActor::BuildProceduralMeshFromModels(UProceduralMeshComponent* 
             Comp->CreateMeshSection(
                 SecIdx, Sec.Vertices, Sec.Triangles, Sec.Normals, Sec.UVs,
                 Sec.VertexColors, Sec.Tangents, false);
-            if (UMaterialInterface* Mat = GetOrCreateMaterialForSection(
-                    Sec.DiffuseTexturePath, Sec.NormalTexturePath, Sec.SpecularTexturePath,
-                    Sec.EmissiveTexturePath, Sec.EmissiveScale, false, true))
+            UMaterialInterface* Mat = GetOrCreateMaterialForSection(
+                Sec.DiffuseTexturePath, Sec.NormalTexturePath, Sec.SpecularTexturePath,
+                Sec.EmissiveTexturePath, Sec.EmissiveScale, false, true);
+            if (Mat)
             {
                 Comp->SetMaterial(SecIdx, Mat);
+            }
+            if (!Mat || Mat == SurfaceMaterial)
+            {
+                // Untextured fallback: log once per model section so missing textures are visible in QA logs.
+                static TSet<FString> LoggedFallbacks;
+                const FString Key = FString::Printf(TEXT("%s#%d"), *Model->VirtualPath, SecIdx);
+                if (!LoggedFallbacks.Contains(Key))
+                {
+                    LoggedFallbacks.Add(Key);
+                    UE_LOG(LogAlbionHost, Display, TEXT("[MatFallback] model=%s sec=%d material='%s' diff='%s' norm='%s' tris=%d skinned=%d"),
+                        *Model->VirtualPath, SecIdx, *Sec.MaterialName, *Sec.DiffuseTexturePath, *Sec.NormalTexturePath,
+                        Sec.Triangles.Num() / 3, Sec.bIsSkinned ? 1 : 0);
+                }
+            }
+            ++SecIdx;
+        }
+    }
+}
+
+UMaterialInterface* AAlbionWorldActor::GetFadeVariant(UMaterialInterface* Normal)
+{
+    if (!Normal) return SurfaceFadeMaterial;
+    if (Normal == SurfaceMaterial) return SurfaceFadeMaterial;
+    if (Normal == MaskedMaterial) return MaskedFadeMaterial;
+    if (const FAlbionMatArgs* A = MatArgsByMaterial.Find(Normal))
+    {
+        return GetOrCreateMaterialForSection(A->Diff, A->Norm, A->Spec, A->Emis, A->EmScale, A->bForceMasked, A->bAllowCutout, true);
+    }
+    return SurfaceFadeMaterial;
+}
+
+void AAlbionWorldActor::UpdateStaticEntityFade(FAlbionStaticEntityInstance& SI, float Opacity)
+{
+    // Static instances cannot fade per instance: while faded, a single mesh component with the dithered-fade
+    // materials stands in and the ISM instance is collapsed to zero scale (its id stays valid for other code).
+    UInstancedStaticMeshComponent* Ism = StaticEntityISMs.FindRef(SI.Sig);
+    if (!Ism) return;
+    const FTransform Tf(SI.LastRot, SI.LastPos, FVector(SI.LastScale));
+    if (Opacity < 0.995f)
+    {
+        UStaticMeshComponent* FC = SI.FadeComp.Get();
+        if (!SI.bFaded || !FC)
+        {
+            FC = NewObject<UStaticMeshComponent>(this);
+            FC->SetupAttachment(RootScene);
+            FC->SetMobility(EComponentMobility::Movable);
+            FC->SetStaticMesh(Ism->GetStaticMesh());
+            ConfigureVisualMeshComponent(FC);
+            FC->SetCastShadow(Ism->CastShadow);
+            for (int32 m = 0; m < Ism->GetNumMaterials(); ++m)
+            {
+                FC->SetMaterial(m, GetFadeVariant(Ism->GetMaterial(m)));
+            }
+            FC->SetWorldTransform(Tf);
+            FC->SetCustomPrimitiveDataFloat(0, Opacity);
+            FC->RegisterComponent();
+            SI.FadeComp = FC;
+            SI.bFaded = true;
+            SI.LastFadeOpacity = Opacity;
+            Ism->UpdateInstanceTransformById(SI.InstanceId, FTransform(SI.LastRot, SI.LastPos, FVector(1e-4)), true, true);
+            ++EntityFadeSwaps;
+            ++StaticFadeStarts;
+            return;
+        }
+        if (!FC->GetComponentTransform().Equals(Tf, 0.01)) FC->SetWorldTransform(Tf);
+        if (!FMath::IsNearlyEqual(SI.LastFadeOpacity, Opacity, 0.004f))
+        {
+            FC->SetCustomPrimitiveDataFloat(0, Opacity);
+            SI.LastFadeOpacity = Opacity;
+        }
+    }
+    else if (SI.bFaded)
+    {
+        ReleaseStaticEntityFade(SI, true);
+        ++EntityFadeSwaps;
+    }
+}
+
+void AAlbionWorldActor::ReleaseStaticEntityFade(FAlbionStaticEntityInstance& SI, bool bRestoreInstance)
+{
+    if (!SI.bFaded) return;
+    if (UStaticMeshComponent* FC = SI.FadeComp.Get()) FC->DestroyComponent();
+    SI.FadeComp = nullptr;
+    SI.bFaded = false;
+    SI.LastFadeOpacity = 1.0f;
+    if (bRestoreInstance)
+    {
+        if (UInstancedStaticMeshComponent* Ism = StaticEntityISMs.FindRef(SI.Sig))
+        {
+            Ism->UpdateInstanceTransformById(SI.InstanceId, FTransform(SI.LastRot, SI.LastPos, FVector(SI.LastScale)), true, true);
+        }
+    }
+}
+
+void AAlbionWorldActor::ApplyEntityFadeMaterials(UProceduralMeshComponent* Comp, const TArray<TSharedPtr<FAlbionDecodedModel>>& Models, bool bFade)
+{
+    if (!Comp) return;
+    int32 SecIdx = 0;
+    for (const TSharedPtr<FAlbionDecodedModel>& Model : Models)
+    {
+        if (!Model.IsValid()) continue;
+        for (const FAlbionMeshSection& Sec : Model->Sections)
+        {
+            if (Sec.Triangles.Num() < 3) continue;
+            if (UMaterialInterface* Mat = GetOrCreateMaterialForSection(
+                    Sec.DiffuseTexturePath, Sec.NormalTexturePath, Sec.SpecularTexturePath,
+                    Sec.EmissiveTexturePath, Sec.EmissiveScale, false, true, bFade))
+            {
+                if (Comp->GetMaterial(SecIdx) != Mat) Comp->SetMaterial(SecIdx, Mat);
             }
             ++SecIdx;
         }
@@ -7377,9 +7866,33 @@ void AAlbionWorldActor::UpdateEntitySkinning(
                 }
             }
         }
+        {
+            // Rig diagnostics, once per model: a part whose bones mostly fail to map renders in its bind pose.
+            static TSet<FString> LoggedRigMaps;
+            for (int32 mi = 0; mi < Rig.Models.Num(); ++mi)
+            {
+                const TSharedPtr<FAlbionDecodedModel>& M = Rig.Models[mi];
+                if (!M.IsValid() || !M->bHasSkinnedSections || M->Bones.Num() == 0 || LoggedRigMaps.Contains(M->VirtualPath)) continue;
+                int32 Mapped = 0;
+                for (const int32 G : Rig.ModelToGuest[mi]) if (G >= 0) ++Mapped;
+                if (TotalMapped == 0 || Mapped * 2 < M->Bones.Num())
+                {
+                    LoggedRigMaps.Add(M->VirtualPath);
+                    FString Missing;
+                    int32 Shown = 0;
+                    for (int32 b = 0; b < M->Bones.Num() && Shown < 6; ++b)
+                    {
+                        if (Rig.ModelToGuest[mi][b] < 0) { Missing += M->Bones[b].Name + TEXT(" "); ++Shown; }
+                    }
+                    UE_LOG(LogAlbionHost, Display, TEXT("[RigMap] weak mapping model=%s mapped=%d/%d guestBones=%d missing(sample)=%s"),
+                        *M->VirtualPath, Mapped, M->Bones.Num(), GuestNames.Num(), *Missing);
+                }
+            }
+        }
         if (TotalMapped == 0)
         {
             Rig.bHasSkinned = false;
+            ++RigMapFailures;
             return;
         }
         Rig.bRigMapped = true;
@@ -7541,6 +8054,7 @@ void AAlbionWorldActor::UpdateEntitySkinning(
                 Item.bApplyCloth = bApplyCloth;
                 Item.ClothForce = LocalClothForce;
                 Item.Now = Now;
+                Item.bPackPose = Comp->IsA<UAlbionSkinnedMeshComponent>();
             }
             ++SecIdx;
         }
@@ -7591,8 +8105,19 @@ void AAlbionWorldActor::ComputeSkinWork(TArray<FAlbionSkinWorkItem>& Work)
         const TArray<FMatrix>& Mats = *It.Mats;
         const int32 VCount = Sec.Vertices.Num();
         const int32 MaxB = Mats.Num();
-        It.OutP.SetNumUninitialized(VCount);
-        It.OutN.SetNumUninitialized(VCount);
+        TSharedPtr<FAlbionSkinnedSectionPose, ESPMode::ThreadSafe> Pose;
+        const bool bSkinTangents = Sec.Tangents.Num() == VCount;
+        if (It.bPackPose)
+        {
+            Pose = MakeShared<FAlbionSkinnedSectionPose, ESPMode::ThreadSafe>();
+            Pose->Positions.SetNumUninitialized(VCount);
+            Pose->Tangents.SetNumUninitialized(VCount * 2);
+        }
+        else
+        {
+            It.OutP.SetNumUninitialized(VCount);
+            It.OutN.SetNumUninitialized(VCount);
+        }
         for (int32 v = 0; v < VCount; ++v)
         {
             const FIntVector4& BI = Sec.BoneIndices[v];
@@ -7602,6 +8127,8 @@ void AAlbionWorldActor::ComputeSkinWork(TArray<FAlbionSkinWorkItem>& Work)
 
             FVector OutP = FVector::ZeroVector;
             FVector OutN = FVector::ZeroVector;
+            FVector OutT = FVector::ZeroVector;
+            const FVector BindT = bSkinTangents ? Sec.Tangents[v].TangentX : FVector(1.0, 0.0, 0.0);
             const int32 IdxArr[4] = { BI.X, BI.Y, BI.Z, BI.W };
             const float WtArr[4] = { BW.X, BW.Y, BW.Z, BW.W };
             for (int32 k = 0; k < 4; ++k)
@@ -7613,6 +8140,7 @@ void AAlbionWorldActor::ComputeSkinWork(TArray<FAlbionSkinWorkItem>& Work)
                 {
                     OutP += Mats[B].TransformPosition(BindP) * W;
                     OutN += Mats[B].TransformVector(BindN) * W;
+                    if (Pose.IsValid()) OutT += Mats[B].TransformVector(BindT) * W;
                 }
             }
             if (It.bApplyCloth)
@@ -7624,9 +8152,25 @@ void AAlbionWorldActor::ComputeSkinWork(TArray<FAlbionSkinWorkItem>& Work)
                     OutP += (It.ClothForce + FVector(0.0, Flutter, -0.45)) * static_cast<double>(Free);
                 }
             }
-            It.OutP[v] = OutP;
-            It.OutN[v] = OutN.GetSafeNormal(1e-6, FVector::UpVector);
+            const FVector N = OutN.GetSafeNormal(1e-6, FVector::UpVector);
+            if (Pose.IsValid())
+            {
+                // Tangent frame follows the bones (normal maps stay aligned); Gram-Schmidt keeps it orthogonal.
+                FVector T = OutT - N * FVector::DotProduct(OutT, N);
+                if (!T.Normalize(1e-6)) T = FVector::CrossProduct(N, FMath::Abs(N.Z) < 0.9 ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal();
+                Pose->Positions[v] = FVector3f(OutP);
+                FPackedNormal PZ{FVector3f(N)};
+                PZ.Vector.W = (bSkinTangents && Sec.Tangents[v].bFlipTangentY) ? -127 : 127;
+                Pose->Tangents[v * 2] = FPackedNormal(FVector3f(T));
+                Pose->Tangents[v * 2 + 1] = PZ;
+            }
+            else
+            {
+                It.OutP[v] = OutP;
+                It.OutN[v] = N;
+            }
         }
+        It.OutPose = MoveTemp(Pose);
     });
 
 }
@@ -7641,6 +8185,16 @@ void AAlbionWorldActor::ApplySkinWork(const TArray<FAlbionSkinWorkItem>& Work)
     {
         if (UProceduralMeshComponent* C = It.Comp.Get(); C && C->IsRegistered())
         {
+            if (It.OutPose.IsValid())
+            {
+                if (UAlbionSkinnedMeshComponent* S = Cast<UAlbionSkinnedMeshComponent>(C))
+                {
+                    S->UpdateSkinnedSection(It.SecIdx, It.OutPose);
+                    ++CurrentFramePerf.SkinSections;
+                    CurrentFramePerf.SkinVerts += It.OutPose->Positions.Num();
+                }
+                continue;
+            }
             C->UpdateMeshSection(It.SecIdx, It.OutP, It.OutN, EmptyUVs, EmptyColors, EmptyTangents);
             ++CurrentFramePerf.SkinSections;
             CurrentFramePerf.SkinVerts += It.OutP.Num();
@@ -7656,7 +8210,8 @@ void AAlbionWorldActor::AdvanceEntityBlends(float DeltaTime)
         FAlbionEntityTransformCache& TfCache = Pair.Value;
         if (TfCache.BlendRemaining <= 0.0f) continue;
         UProceduralMeshComponent* Comp = EntityComponents.FindRef(Pair.Key);
-        const bool bBlendHero = bLastBlendHeroPresentation && Pair.Key == LastSyncHeroAddress && TfCache.bValid;
+        const bool bIsHeroEnt = Pair.Key == LastSyncHeroAddress;
+        const bool bBlendHero = TfCache.bValid && TfCache.bBlendAllowed && (!bIsHeroEnt || bLastBlendHeroPresentation);
         if (!Comp || !bBlendHero)
         {
             TfCache.BlendRemaining = 0.0f;
@@ -7675,9 +8230,75 @@ void AAlbionWorldActor::AdvanceEntityBlends(float DeltaTime)
         ++CurrentFramePerf.XformCalls;
         if (bLiveQaMode && Alpha < 1.0f && !DrawPos.Equals(TfCache.Pos, 0.01))
         {
-            ++LiveQaInterpolatedHeroFrames;
+            if (bIsHeroEnt) ++LiveQaInterpolatedHeroFrames; else ++LiveQaInterpolatedNpcFrames;
         }
     }
+}
+
+void AAlbionWorldActor::ApplyHeroAttachmentPresentation()
+{
+    // While a parent's mesh is blended between guest poses (the hero under mouse-look, nearby moving NPCs),
+    // items the guest has attached to it (weapons in hand or sheathed, carried props) would otherwise jump
+    // straight to the new guest pose and lead the hand by up to one guest tick. Move them by the parent's
+    // presentation offset; restore the guest pose once the parent's blend ends.
+    TMap<uint32, FTransform, TInlineSetAllocator<32>> ParentDelta;
+    TSet<uint32, DefaultKeyFuncs<uint32>, TInlineSetAllocator<64>> OffsetNow;
+    bool bHeroOffset = false;
+    for (const TPair<uint32, uint32>& Pair : AttachParentByChild)
+    {
+        const uint32 Parent = Pair.Value;
+        if (!bBlendNpcChildren && Parent != LastSyncHeroAddress && !AttachOffsetChildren.Contains(Pair.Key)) continue;
+        const FTransform* Delta = ParentDelta.Find(Parent);
+        if (!Delta)
+        {
+            FTransform D = FTransform::Identity;
+            const FAlbionEntityTransformCache* PTf = EntityLastTransforms.Find(Parent);
+            if (PTf && PTf->bValid && PTf->BlendRemaining > 0.0f)
+            {
+                if (UProceduralMeshComponent* PComp = EntityComponents.FindRef(Parent))
+                {
+                    const FTransform Guest(PTf->Rot, PTf->Pos);
+                    const FTransform Drawn(PComp->GetComponentQuat(), PComp->GetComponentLocation());
+                    D = Guest.Inverse() * Drawn;
+                }
+            }
+            Delta = &ParentDelta.Add(Parent, D);
+        }
+        const bool bOffset = !Delta->GetLocation().IsNearlyZero(0.05) || !Delta->GetRotation().Equals(FQuat::Identity, 1e-5);
+        if (!bOffset && !AttachOffsetChildren.Contains(Pair.Key)) continue;
+
+        if (const FAlbionStaticEntityInstance* SI = StaticEntityInstances.Find(Pair.Key))
+        {
+            if (UStaticMeshComponent* FC = SI->bFaded ? SI->FadeComp.Get() : nullptr)
+            {
+                const FTransform G(SI->LastRot, SI->LastPos, FVector(SI->LastScale));
+                FC->SetWorldTransform(bOffset ? G * *Delta : G);
+            }
+            else if (UInstancedStaticMeshComponent* Ism = StaticEntityISMs.FindRef(SI->Sig))
+            {
+                const FTransform G(SI->LastRot, SI->LastPos, FVector(SI->LastScale));
+                Ism->UpdateInstanceTransformById(SI->InstanceId, bOffset ? G * *Delta : G, true, false);
+                ++CurrentFramePerf.XformCalls;
+            }
+        }
+        else if (UProceduralMeshComponent* C = EntityComponents.FindRef(Pair.Key))
+        {
+            const FAlbionEntityTransformCache* T = EntityLastTransforms.Find(Pair.Key);
+            if (!T || !T->bValid || T->BlendRemaining > 0.0f) continue;
+            const FTransform G(T->Rot, T->Pos);
+            const FTransform D = bOffset ? G * *Delta : G;
+            C->SetWorldLocationAndRotation(D.GetLocation(), D.GetRotation(), false, nullptr);
+            ++CurrentFramePerf.XformCalls;
+        }
+        if (bOffset)
+        {
+            OffsetNow.Add(Pair.Key);
+            if (Parent == LastSyncHeroAddress) bHeroOffset = true;
+        }
+    }
+    if (bHeroOffset) ++LiveQaAttachedBlendFrames;
+    AttachOffsetChildren.Reset();
+    for (const uint32 C : OffsetNow) AttachOffsetChildren.Add(C);
 }
 
 void AAlbionWorldActor::DrainDeferredSkinCandidates(double Now, float DeltaTime)
@@ -7728,6 +8349,7 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
             TRACE_CPUPROFILER_EVENT_SCOPE(AlbionSyncEntitiesLight);
             const double TLight = FPlatformTime::Seconds();
             AdvanceEntityBlends(DeltaTime);
+            ApplyHeroAttachmentPresentation();
             CurrentFramePerf.EntitiesXformMs += static_cast<float>((FPlatformTime::Seconds() - TLight) * 1000.0);
             const double TSkinLight = FPlatformTime::Seconds();
             DrainDeferredSkinCandidates(GateNow, DeltaTime);
@@ -7744,6 +8366,13 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
     {
         TRACE_CPUPROFILER_EVENT_SCOPE(AlbionReadGuestEntities);
         Bridge.GetEntities(ScratchEntities, Unknown);
+        Bridge.GetAttachments(ScratchAttachments);
+        AttachParentByChild.Reset();
+        for (const FAlbionGuestAttachment& A : ScratchAttachments)
+        {
+            if (A.Child != 0u && A.Parent != 0u) AttachParentByChild.Add(A.Child, A.Parent);
+        }
+        LastCompanionDogAddress = Bridge.GetCompanionDog();
     }
     CurrentFramePerf.EntitiesGetMs = static_cast<float>((FPlatformTime::Seconds() - TGetEntStart) * 1000.0);
 
@@ -7793,26 +8422,70 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
     TArray<uint32> PartHashes;
     TArray<TSharedPtr<FAlbionDecodedModel>> DecodedParts;
 
+    const double TPhaseLoopStart = FPlatformTime::Seconds();
+
+    // Read-only classification in parallel (no container is modified until the serial pass below): culling,
+    // map lookups and the "instanced and unchanged" test, which covers most of a town's ~4,400 entities.
+    ScratchEntityPre.SetNumUninitialized(ScratchEntities.Num());
+    FAlbionEntityPre* Pre = ScratchEntityPre.GetData();
+    {
+        TRACE_CPUPROFILER_EVENT_SCOPE(AlbionEntityClassify);
+        const FVector CamPos = LastValidCameraPos;
+        const bool bAppearanceFrame = bCheckAppearance;
+        const uint32 HeroAddr = HeroVitals.Hero;
+        const uint32 DogAddr = LastCompanionDogAddress;
+        auto IsPrincipalAddr = [HeroAddr, DogAddr](uint32 A) { return A != 0u && (A == HeroAddr || A == DogAddr); };
+        const bool bFadeReady = bDitherFade && SurfaceFadeMaterial && MaskedFadeMaterial;
+        ParallelFor(TEXT("AlbionEntityClassify"), ScratchEntities.Num(), 256, [&](int32 Idx)
+        {
+            FAlbionEntityPre& P = Pre[Idx];
+            P = FAlbionEntityPre{};
+            const FAlbionGuestEntity& E = ScratchEntities[Idx];
+            if (E.Address == 0) return;
+            // Principals and what hangs on them are never hidden by the camera-occlusion fade (guest sub_822112D8).
+            const uint32* ParentAddr = AttachParentByChild.Find(E.Address);
+            const bool bPrincipal = IsPrincipalAddr(E.Address) || (ParentAddr && IsPrincipalAddr(*ParentAddr));
+            if (!E.IsDrawnFor(bPrincipal)) return;
+            P.Opacity = FMath::Clamp(bPrincipal ? E.Alpha : E.Alpha * E.CameraAlpha, 0.0f, 1.0f);
+            // The camera-occlusion fade (CameraAlpha alone, not gameplay Alpha) is a dithered fade in the guest; with
+            // no per-entity fade in our materials, hide occluders once they are more than half faded, not draw solid.
+            // Rigged characters fade with dithered materials below; static instances cannot, so they keep the hide.
+            if (!bPrincipal && bCameraFadeHide && E.CameraAlpha < 0.5f && !bFadeReady) return;
+            if (E.Position.ContainsNaN() || E.Position.Size() > 50000.0) return;
+            P.PosUE = FAlbionHostBridge::GuestPosToUnreal(E.Position);
+            P.DistSq = FVector::DistSquared(P.PosUE, CamPos);
+            constexpr double EntityRadiusCm = 14000.0;
+            constexpr double StructureRadiusCm = 42000.0;
+            if (P.DistSq > FMath::Square(EntityRadiusCm) &&
+                (P.DistSq > FMath::Square(StructureRadiusCm) || !LongRangeStructureModelHashes.Contains(E.ModelHash)))
+            {
+                return;
+            }
+            P.bInRange = true;
+            P.SI = StaticEntityInstances.Find(E.Address);
+            if (P.SI && !(P.SI->bMorph && bAppearanceFrame && P.DistSq <= (1800.0 * 1800.0)))
+            {
+                const FQuat SiRot = FAlbionHostBridge::GuestQuatToUnreal(E.Rotation);
+                const float SiScale = (FMath::IsFinite(E.Scale) && E.Scale > 0.01f && E.Scale < 50.0f) ? E.Scale : 1.0f;
+                P.bStaticUnchanged = !P.SI->bFaded && (!bFadeReady || P.Opacity >= 0.995f) && P.SI->LastPos.Equals(P.PosUE, 0.01) && P.SI->LastRot.Equals(SiRot, 1e-6) &&
+                    FMath::IsNearlyEqual(P.SI->LastScale, SiScale, 1e-4f);
+            }
+        });
+    }
+
     for (int32 EntIdx = 0; EntIdx < ScratchEntities.Num(); ++EntIdx)
     {
+        const FAlbionEntityPre& P = Pre[EntIdx];
+        if (!P.bInRange) continue;
         const FAlbionGuestEntity& E = ScratchEntities[EntIdx];
-        if (E.Address == 0 || !E.IsDrawable()) continue;
-        if (E.Position.ContainsNaN() || E.Position.Size() > 50000.0) continue;
-
-        const FVector PosUE = FAlbionHostBridge::GuestPosToUnreal(E.Position);
-        const double DistSq = FVector::DistSquared(PosUE, LastValidCameraPos);
-        constexpr double EntityRadiusCm = 14000.0;
-        constexpr double StructureRadiusCm = 42000.0;
-        if (DistSq > FMath::Square(EntityRadiusCm) &&
-            (DistSq > FMath::Square(StructureRadiusCm) || !LongRangeStructureModelHashes.Contains(E.ModelHash)))
-        {
-            continue;
-        }
-
         Seen.Add(E.Address);
+        if (P.bStaticUnchanged) continue;
+
+        const FVector PosUE = P.PosUE;
+        const double DistSq = P.DistSq;
 
         // Already instanced (non-skinned stock model): only touch the instance when its transform really changed.
-        FAlbionStaticEntityInstance* SI = StaticEntityInstances.Find(E.Address);
+        FAlbionStaticEntityInstance* SI = P.SI;
         if (SI && SI->bMorph && bCheckAppearance && DistSq <= (1800.0 * 1800.0) && NewMeshesThisFrame < MaxNewMeshesPerFrame)
         {
             // Same appearance check as the procedural path: a changed part list respawns the entity.
@@ -7833,6 +8506,7 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
                 }
                 if ((LiveSig | (1ULL << 63)) != SI->Sig)
                 {
+                    ReleaseStaticEntityFade(*SI, false);
                     if (UInstancedStaticMeshComponent* OldIsm = StaticEntityISMs.FindRef(SI->Sig))
                     {
                         OldIsm->RemoveInstanceById(SI->InstanceId);
@@ -7851,7 +8525,7 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
             const bool bMoved = !SI->LastPos.Equals(PosUE, 0.01) || !SI->LastRot.Equals(SiRot, 1e-6) || !FMath::IsNearlyEqual(SI->LastScale, SiScale, 1e-4f);
             if (bMoved)
             {
-                if (UInstancedStaticMeshComponent* SiIsm = StaticEntityISMs.FindRef(SI->Sig))
+                if (UInstancedStaticMeshComponent* SiIsm = SI->bFaded ? nullptr : StaticEntityISMs.FindRef(SI->Sig))
                 {
                     const double TXf = FPlatformTime::Seconds();
                     const bool bJump = FVector::DistSquared(SI->LastPos, PosUE) > (200.0 * 200.0);
@@ -7862,6 +8536,10 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
                 SI->LastPos = PosUE;
                 SI->LastRot = SiRot;
                 SI->LastScale = SiScale;
+            }
+            if (bDitherFade && SurfaceFadeMaterial && MaskedFadeMaterial && (SI->bFaded || P.Opacity < 0.995f))
+            {
+                UpdateStaticEntityFade(*SI, P.Opacity);
             }
             continue;
         }
@@ -7921,7 +8599,12 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
         const bool bTfUnchanged = TfCache.bValid &&
             TfCache.Pos.Equals(PosUE, 0.01) && TfCache.Rot.Equals(RotUE, 1e-6) && FMath::IsNearlyEqual(TfCache.Scale, SafeScale, 1e-4f);
         constexpr float GuestPeriod = static_cast<float>(FAlbionGuestPacer::Period);
-        const bool bBlendHero = bBlendHeroPresentation && E.Address == HeroVitals.Hero && TfCache.bValid;
+        // Smooth guest-tick motion: the hero while mouse-look drives the camera, and (since 2026-12-10) moving
+        // skinned NPCs, creatures and the dog within 20 m, so 30 Hz guest steps do not judder at high frame rates.
+        const bool bIsHeroEnt = E.Address == HeroVitals.Hero;
+        const bool bBlendHero = TfCache.bValid && (bIsHeroEnt ? bBlendHeroPresentation
+            : (bBlendNpcMotion && !bCovered && DistSq <= (2000.0 * 2000.0) && EntityRigs.Contains(E.Address)));
+        TfCache.bBlendAllowed = bBlendHero;
         if (!bTfUnchanged)
         {
             const bool bLargeJump = FVector::DistSquared(Comp->GetComponentLocation(), PosUE) > (200.0 * 200.0);
@@ -7957,12 +8640,39 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
             ++CurrentFramePerf.XformCalls;
             if (bLiveQaMode && Alpha < 1.0f && !DrawPos.Equals(TfCache.Pos, 0.01))
             {
-                ++LiveQaInterpolatedHeroFrames;
+                if (bIsHeroEnt) ++LiveQaInterpolatedHeroFrames; else ++LiveQaInterpolatedNpcFrames;
             }
         }
         CurrentFramePerf.EntitiesXformMs += static_cast<float>((FPlatformTime::Seconds() - TXformStart) * 1000.0);
 
-        if (SkinBatchPhase == ESkinBatchPhase::Idle && DistSq <= (3800.0 * 3800.0))
+        // Dithered entity fade (guest sub_82572A58 opacity = Alpha * CameraAlpha; principals ignore CameraAlpha).
+        if (bDitherFade && SurfaceFadeMaterial && MaskedFadeMaterial)
+        {
+            if (FAlbionEntityRigData* FadeRig = EntityRigs.Find(E.Address))
+            {
+                const uint32* FadeParent = AttachParentByChild.Find(E.Address);
+                const auto IsPrin = [&](uint32 A) { return A != 0u && (A == HeroVitals.Hero || A == LastCompanionDogAddress); };
+                const bool bPrin = IsPrin(E.Address) || (FadeParent && IsPrin(*FadeParent));
+                const float Opacity = FMath::Clamp(bPrin ? E.Alpha : E.Alpha * E.CameraAlpha, 0.0f, 1.0f);
+                const bool bWantFade = Opacity < 0.995f;
+                if (bWantFade != FadeRig->bFadeMaterials)
+                {
+                    ApplyEntityFadeMaterials(Comp, FadeRig->Models, bWantFade);
+                    FadeRig->bFadeMaterials = bWantFade;
+                    FadeRig->LastFadeOpacity = -1.0f;
+                    ++EntityFadeSwaps;
+                }
+                if (bWantFade && !FMath::IsNearlyEqual(FadeRig->LastFadeOpacity, Opacity, 0.004f))
+                {
+                    Comp->SetCustomPrimitiveDataFloat(0, Opacity);
+                    FadeRig->LastFadeOpacity = Opacity;
+                }
+            }
+        }
+
+        // Rigs are drawn out to the 140 m entity radius, so they must be posed out there too, or distant NPCs
+        // stand in their bind (T) pose. Beyond 38 m: a first pose at once, then 2 Hz while in view.
+        if (SkinBatchPhase == ESkinBatchPhase::Idle && DistSq <= (14000.0 * 14000.0))
         {
             FAlbionEntityRigData* Rig = EntityRigs.Find(E.Address);
             // Re-skinning is invisible work for rigs well outside the view: skip them (already-posed rigs only,
@@ -7976,7 +8686,7 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
             // Distance-based skin rate (time-based): full guest rate up close, 15 Hz mid-range, 10 Hz far.
             // Each skinned section upload is a full PMC vertex-buffer rebuild on the render thread.
             const double SkinInterval = (!bSkinRateLod || DistSq <= (1500.0 * 1500.0)) ? 0.030
-                : (DistSq <= (2500.0 * 2500.0) ? 0.062 : 0.095);
+                : (DistSq <= (2500.0 * 2500.0) ? 0.062 : (DistSq <= (3800.0 * 3800.0) ? 0.095 : 0.5));
             if (Rig && Rig->bHasSkinned && bSkinInView && Now - Rig->LastSkinUpdateAt >= SkinInterval)
             {
                 SkinCandidates.Add({ E.Address, PosUE, RotUE, Comp, Rig->LastSkinUpdateAt, DistSq });
@@ -7984,6 +8694,7 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
         }
     }
 
+    CurrentFramePerf.EntitiesLoopMs = static_cast<float>((FPlatformTime::Seconds() - TPhaseLoopStart) * 1000.0);
     if (!SkinCandidates.IsEmpty())
     {
         const double TSkinStart = FPlatformTime::Seconds();
@@ -8033,6 +8744,7 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
     // so nearby Hero/NPCs appear immediately and distant streaming never causes 130-170ms visible frame hitches.
     int32 PendingNearbyCount = 0;
     bEntitySyncPendingWork = false;
+    const double TPhaseMissingStart = FPlatformTime::Seconds();
     if (MissingEntities.Num() > 0)
     {
         if (MissingEntities.Num() > 1)
@@ -8233,11 +8945,17 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
             ++NewMeshesThisFrame;
             const FQuat RotUE = FAlbionHostBridge::GuestQuatToUnreal(E.Rotation);
             const float SafeScale = (FMath::IsFinite(E.Scale) && E.Scale > 0.01f && E.Scale < 50.0f) ? E.Scale : 1.0f;
-            UProceduralMeshComponent* Comp = NewObject<UProceduralMeshComponent>(this);
+            UProceduralMeshComponent* Comp = bStaticSkinnedEntities
+                ? NewObject<UAlbionSkinnedMeshComponent>(this)
+                : NewObject<UProceduralMeshComponent>(this);
             Comp->SetupAttachment(RootScene);
             ConfigureVisualMeshComponent(Comp);
             Comp->bUseAsyncCooking = false;
             BuildProceduralMeshFromModels(Comp, DecodedParts);
+            if (UAlbionSkinnedMeshComponent* SkinComp = Cast<UAlbionSkinnedMeshComponent>(Comp))
+            {
+                SkinComp->SetUsePoseSafeBounds(bAnySkinned); // static entities keep their tight bind-pose bounds
+            }
             Comp->SetRelativeLocationAndRotation(Cand.PosUE, RotUE);
             Comp->SetRelativeScale3D(FVector(SafeScale));
             Comp->RegisterComponent();
@@ -8295,11 +9013,16 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
         }
     }
     TransitionPendingNearbyEntities = PendingNearbyCount;
+    CurrentFramePerf.EntitiesMissingMs = static_cast<float>((FPlatformTime::Seconds() - TPhaseMissingStart) * 1000.0);
+    CurrentFramePerf.EntitiesMissingCount = MissingEntities.Num();
 
     const double TSkinFlush = FPlatformTime::Seconds();
     FlushSkinWork();
     CurrentFramePerf.EntitiesSkinMs += static_cast<float>((FPlatformTime::Seconds() - TSkinFlush) * 1000.0);
 
+    ApplyHeroAttachmentPresentation();
+    const double TPhaseTailStart = FPlatformTime::Seconds();
+    ON_SCOPE_EXIT { CurrentFramePerf.EntitiesTailMs = static_cast<float>((FPlatformTime::Seconds() - TPhaseTailStart) * 1000.0); };
     TArray<uint32> StaticToRemove;
     for (const auto& Pair : StaticEntityInstances)
     {
@@ -8310,8 +9033,9 @@ void AAlbionWorldActor::SyncEntities(float DeltaTime)
     }
     for (uint32 Addr : StaticToRemove)
     {
-        if (const FAlbionStaticEntityInstance* SI = StaticEntityInstances.Find(Addr))
+        if (FAlbionStaticEntityInstance* SI = StaticEntityInstances.Find(Addr))
         {
+            ReleaseStaticEntityFade(*SI, false);
             if (UInstancedStaticMeshComponent* SiIsm = StaticEntityISMs.FindRef(SI->Sig))
             {
                 SiIsm->RemoveInstanceById(SI->InstanceId);

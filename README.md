@@ -4,20 +4,30 @@ Oakshield is an unofficial Unreal Engine 5.7 front end for Fable 2: Return to Al
 
 Oakshield is not part of Return to Albion and is not endorsed by its authors. It needs a working Return to Albion installation and ships none of its files or any game assets.
 
+## Download & Play (Windows)
+
+You don't need Unreal Engine or Visual Studio to play.
+
+1. Download **`Oakshield-*-win64.zip`** from the [Latest Release](https://github.com/Hydrada/Oakshield/releases/latest).
+2. Extract the zip anywhere **outside** your Return to Albion folder (for example `C:\Games\Oakshield`).
+3. Double-click **`Play Oakshield.bat`**.
+4. The first time you run it, select your **Fable 2: Return to Albion** folder (the folder containing `bin\` and `assets\`) when prompted. Oakshield remembers it for future launches and keeps its own saves in `Data\`.
+
 ## Requirements
 
-- Windows 10 or 11, x64.
-- Unreal Engine 5.7 with MSVC 14.44 and the Windows 10 SDK, to build.
+- Windows 10 or 11, x64, with a DirectX 12 GPU.
 - A local Fable 2: Return to Albion installation.
+- *(Only if building from source)* Unreal Engine 5.7 with MSVC 14.44 and the Windows 10 SDK.
 
-## Build
+## Build from Source
 
 ```powershell
 .\UnrealHost\BuildAndStage.ps1            # full build, cook and stage
-.\UnrealHost\BuildAndStage.ps1 -SkipCook  # C++ rebuild only
+.\UnrealHost\BuildAndStage.ps1 -SkipBuild # restage only
+.\UnrealHost\Scripts\PackageRelease.ps1   # create distributable win64 zip
 ```
 
-## Run
+## Run from Source Build
 
 Tell Oakshield where Return to Albion is installed, either once with an environment variable or on each launch:
 

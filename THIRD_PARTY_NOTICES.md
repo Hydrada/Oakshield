@@ -9,18 +9,19 @@ This project is an independent Unreal Engine 5.7 host. It is not part of, and is
 
 | Host file | Upstream sources referenced |
 | --- | --- |
-| `AlbionAssetDecoders.cpp` | Engine_EhfSplat, Engine_MdlData, Engine_MdlFoliage, Engine_WaterMask |
+| `AlbionAssetDecoders.cpp` | Engine_EhfSplat, Engine_EngineLevelFile, Engine_MdlData, Engine_MdlFoliage, Engine_PropDrawRange, Engine_WaterMask |
 | `AlbionBgfPresentation.cpp` | Engine_BgfDocument, Engine_FrontEndCardChoice, Engine_FrontEndMenuView, Engine_FrontEndSaveCards, Engine_FrontEndTitle, Engine_HudView, Engine_HudWorldIcons, Engine_UiBindings, Engine_UiKeyGlyphs, Engine_UiLiveValues, Engine_UiMenuConstants, Engine_UiOwnedBook, Engine_UiRestState, Engine_UiSceneBuilder, Engine_UiSpellAssign, Engine_UiTimeline, Engine_UiWidescreen |
 | `AlbionBgfPresentation.h` | Engine_FrontEndCardChoice, Engine_HudView, Engine_UiHeadlessElements, Engine_UiOwnedBook, Engine_UiSlideStatements |
 | `AlbionBitmapFont.cpp` | Engine_UiKeyGlyphs, Engine_UiTextMarkup |
 | `AlbionBitmapFont.h` | Engine_UiKeyGlyphs |
 | `AlbionBnkFileSystem.cpp` | Engine_BnkFileSystem, Engine_TexHeader |
 | `AlbionGameInstance.cpp` | Engine_UiBehaviourEvents |
-| `AlbionHostBridge.cpp` | Engine_ClassicFeed, Engine_LightingFrame |
+| `AlbionHostBridge.cpp` | Engine_ClassicFeed, Engine_LightingFrame, HostBridge (attachments), Fable2Bridge (minimap live) |
+| `AlbionHostBridge.h` | HostBridge (EntityAppearance draw rule) |
 | `AlbionModHost.cpp` | Engine_AbilityRecords, Engine_ItemDetails, Engine_ModLua, Engine_UiAbilityPage, Engine_UiAbilitySource, Engine_UiItemStats, Engine_UiRealEstatePage, refii_mod_events.h |
 | `AlbionModHost.h` | Engine_AbilityRecords, Engine_UiAbilityPage, Engine_UiLogbookPage, Engine_UiModMenuCommand |
 | `AlbionTexDecoder.cpp` | Engine_LhTexCodec |
-| `AlbionWorldActor.cpp` | Engine_LightingFrame, Engine_PauseBackKeys, Engine_UiAbilityPage, Engine_UiBindings, Engine_UiBoxes, Engine_UiCrimePage, Engine_UiGameTemplates, Engine_UiHudTopBox, Engine_UiItemPage, Engine_UiLogbookPage, Engine_UiModals, Engine_UiOptionsPage, Engine_UiOwnedBook, Engine_UiOwnedSurfaces, Engine_UiPauseMapKey, Engine_UiQuestBoxPage, Engine_UiRealEstatePage, Engine_UiScreenInput, Engine_UiScreenLevel, Engine_UiShopFrontPage, Engine_UiSpellAssignSet, Engine_UiWorldMapPage, Engine_WaterTheme |
+| `AlbionWorldActor.cpp` | Engine_EntityAttachments, Engine_LevelProps, GameEntities (principals), Engine_LightingFrame, Engine_MdlMaterial, Engine_PropDrawRange, Engine_PauseBackKeys, Engine_UiAbilityPage, Engine_UiBindings, Engine_UiBoxes, Engine_UiCrimePage, Engine_UiGameTemplates, Engine_UiHudTopBox, Engine_UiItemPage, Engine_UiLogbookPage, Engine_UiModals, Engine_UiOptionsPage, Engine_UiOwnedBook, Engine_UiOwnedSurfaces, Engine_UiPauseMapKey, Engine_UiQuestBoxPage, Engine_UiRealEstatePage, Engine_UiScreenInput, Engine_UiScreenLevel, Engine_UiShopFrontPage, Engine_UiSpellAssignSet, Engine_UiWorldMapPage, Engine_WaterTheme |
 | `AlbionWorldActor.h` | Engine_UiDisplayBoxes, Engine_UiPauseMapKey |
 
 Our own work includes the Unreal host, the desktop launch script (`UnrealHost/Scripts/LaunchDesktop.ps1`), the QA harness, and the oak-leaf shield application icon (`UnrealHost/Build/Windows/`). That icon is original artwork made for this project and is not taken from the Return to Albion launcher.

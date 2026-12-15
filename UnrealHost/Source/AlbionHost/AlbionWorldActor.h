@@ -40,6 +40,8 @@ struct FAlbionEntityRigData
     bool bHasSkinned = false;
     bool bHasCloth = false;
     bool bRigMapped = false;
+    bool bFadeMaterials = false;   // sections currently use the dithered-fade materials
+    float LastFadeOpacity = 1.0f;
     int32 GuestBoneCount = 0;
     TArray<TArray<int32>> ModelToGuest;
     double NextPoseRetryAt = 0.0;
@@ -61,6 +63,7 @@ struct FAlbionEntityTransformCache
     FVector BlendStartPosition = FVector::ZeroVector;
     FQuat BlendStartRotation = FQuat::Identity;
     float BlendRemaining = 0.0f;
+    bool bBlendAllowed = false; // set each full sync: this entity's draw transform may lag-blend toward the guest pose
 };
 
 struct FAlbionSkinWorkItem
@@ -73,8 +76,10 @@ struct FAlbionSkinWorkItem
     bool bApplyCloth = false;
     FVector ClothForce = FVector::ZeroVector;
     double Now = 0.0;
+    bool bPackPose = false; // target is a UAlbionSkinnedMeshComponent: produce a packed pose instead of OutP/OutN
     TArray<FVector> OutP;
     TArray<FVector> OutN;
+    TSharedPtr<const struct FAlbionSkinnedSectionPose, ESPMode::ThreadSafe> OutPose;
 };
 
 struct FAlbionStaticEntityInstance
@@ -85,6 +90,20 @@ struct FAlbionStaticEntityInstance
     FQuat LastRot = FQuat::Identity;
     float LastScale = 1.0f;
     bool bMorph = false; // built from guest morph parts (ModelHash == 0): appearance is re-checked like the procedural path
+    bool bFaded = false; // shown by FadeComp (dithered fade) while the ISM instance is collapsed to zero scale
+    float LastFadeOpacity = 1.0f;
+    TWeakObjectPtr<class UStaticMeshComponent> FadeComp;
+};
+
+// SyncEntities: read-only per-entity classification computed in parallel before the serial pass.
+struct FAlbionEntityPre
+{
+    FVector PosUE = FVector::ZeroVector;
+    double DistSq = 0.0;
+    FAlbionStaticEntityInstance* SI = nullptr;
+    bool bInRange = false;
+    bool bStaticUnchanged = false;
+    float Opacity = 1.0f; // guest draw opacity (Alpha * CameraAlpha; Alpha alone for principals)
 };
 
 UCLASS()
@@ -162,7 +181,15 @@ private:
         const FString& EmissivePath,
         float EmissiveScale,
         bool bForceMasked = false,
-        bool bAllowCutout = true);
+        bool bAllowCutout = true,
+        bool bFade = false);
+    // Swaps an entity's sections between its normal and dithered-fade materials (same order as BuildProceduralMeshFromModels).
+    void UpdateStaticEntityFade(FAlbionStaticEntityInstance& SI, float Opacity);
+    void ReleaseStaticEntityFade(FAlbionStaticEntityInstance& SI, bool bRestoreInstance);
+    UMaterialInterface* GetFadeVariant(UMaterialInterface* Normal);
+    struct FAlbionMatArgs { FString Diff, Norm, Spec, Emis; float EmScale = 0.0f; bool bForceMasked = false; bool bAllowCutout = true; };
+    TMap<TObjectPtr<UMaterialInterface>, FAlbionMatArgs> MatArgsByMaterial;
+    void ApplyEntityFadeMaterials(UProceduralMeshComponent* Comp, const TArray<TSharedPtr<FAlbionDecodedModel>>& Models, bool bFade);
     void BuildProceduralMeshFromModels(UProceduralMeshComponent* Comp, const TArray<TSharedPtr<FAlbionDecodedModel>>& Models);
     static void ConfigureVisualMeshComponent(UPrimitiveComponent* Comp);
     UStaticMesh* BuildRuntimeStaticMeshFromModels(const TArray<TSharedPtr<FAlbionDecodedModel>>& Models, bool bForceMasked);
@@ -209,6 +236,9 @@ private:
 
     UPROPERTY()
     TObjectPtr<UPostProcessComponent> PostProcess;
+    static constexpr float DayExposureBias = 0.90f;
+    static constexpr float NightExposureBias = -0.40f;
+    float LastNightFactor = 0.0f;
 
     UPROPERTY()
     TObjectPtr<UAlbionAudioComponent> AudioComp;
@@ -229,6 +259,11 @@ private:
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> MaskedMaterial;
+    // Dithered-fade variants (custom primitive data [0] = FadeOpacity); null if the cook predates them.
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInterface> SurfaceFadeMaterial;
+    UPROPERTY(Transient)
+    TObjectPtr<UMaterialInterface> MaskedFadeMaterial;
 
     UPROPERTY()
     TObjectPtr<UMaterialInterface> TerrainSplatMaterial;
@@ -268,6 +303,8 @@ private:
 
     UPROPERTY()
     TObjectPtr<UTexture2D> DefaultWhiteTex;
+    UPROPERTY(Transient)
+    TObjectPtr<UTexture2D> DefaultParticleGlowTex;
 
     UPROPERTY()
     TObjectPtr<UTexture2D> DefaultBlackTex;
@@ -316,6 +353,26 @@ private:
     // shadows for tiny meshes (opt-out: -AlbionNoPerfCulling).
     bool bPerfCulling = true;
     bool bSkinRateLod = true;
+    // Skinned/morph entities draw through cached static draw commands (override: -AlbionNoStaticSkinnedMesh).
+    bool bStaticSkinnedEntities = true;
+    // Props follow the guest casting contract: foliage casts nothing, per-placement no-cast flags, trees cast via _shadow models.
+    bool bStatedPropShadows = true;
+    // TreeMesh main/_LOD1 switching at the stated L distance, per instance (override: -AlbionNoTreeLod).
+    bool bTreeLod = true;
+    // Moving skinned NPCs within 20 m blend between guest ticks like the hero (override: -AlbionNoNpcMotionBlend).
+    bool bBlendNpcMotion = true;
+    bool bBlendNpcChildren = true;
+    // Hide non-principal entities once the guest's camera-occlusion fade passes 50% (override: -AlbionNoCameraFadeHide).
+    bool bCameraFadeHide = true;
+    // Rigged characters fade gradually with dithered fade materials (override: -AlbionNoDitherFade).
+    bool bDitherFade = true;
+    int32 EntityFadeSwaps = 0;
+    int32 StaticFadeStarts = 0;
+    double LastGarbageCollectAt = 0.0;
+    int32 GarbageCollectCount = 0;
+    FDelegateHandle GcDelegateHandle;
+    // Props use the level file's stated draw distances per instance (override: -AlbionNoStatedDrawDistance).
+    bool bStatedDrawDistances = true;
     bool bStaticMorphEntities = true;
     void ApplySmallMeshPerfSettings(UInstancedStaticMeshComponent* Ism, const UStaticMesh* Mesh, bool bAllowDistanceCull) const;
 
@@ -324,6 +381,7 @@ private:
 
     UPROPERTY()
     TArray<TObjectPtr<UInstancedStaticMeshComponent>> PropISMComponents;
+    TMap<TObjectPtr<UInstancedStaticMeshComponent>, FString> PropISMModelPaths; // QA: propsnear
 
     UPROPERTY()
     TMap<FString, TObjectPtr<UStaticMesh>> PropStaticMeshCache;
@@ -434,12 +492,21 @@ private:
     TArray<FDeferredSkinCand> DeferredSkinCandidates;
     int32 SkinFrameBudget = MaxSkinVertsPerFrame;
     void DrainDeferredSkinCandidates(double Now, float DeltaTime);
+    void ApplyHeroAttachmentPresentation();
+    TArray<FAlbionGuestAttachment> ScratchAttachments;
+    TMap<uint32, uint32> AttachParentByChild; // guest-stated attachments, refreshed every full entity sync
+    uint32 LastCompanionDogAddress = 0;
+    TSet<uint32> AttachOffsetChildren; // attached children currently drawn with a parent presentation offset
+    int32 LiveQaInterpolatedNpcFrames = 0;
+    int32 LiveQaAttachedBlendFrames = 0;
+    int32 RigMapFailures = 0;
     void AdvanceEntityBlends(float DeltaTime);
     UStaticMesh* BuildRuntimeStaticMeshFromSections(const TArray<const FAlbionMeshSection*>& Sections, const TArray<UMaterialInterface*>& Materials);
     UMeshComponent* SpawnStaticRegionMesh(const FAlbionMeshSection& Sec, UMaterialInterface* Mat, bool bCastShadow,
         const FMeshDescription* PrefilledMD = nullptr);
     static bool FillRuntimeMeshDescription(FMeshDescription& MD, const TArray<const FAlbionMeshSection*>& Sections, TArray<int32>& OutUsedSections);
     UStaticMesh* CreateRuntimeStaticMesh(const FMeshDescription& MD, const TArray<int32>& UsedSections, const TArray<UMaterialInterface*>& Materials);
+    TArray<FAlbionEntityPre> ScratchEntityPre; // per-entity parallel classification (SyncEntities)
     TArray<FVector> ScratchSkinVerts;
     TArray<FVector> ScratchSkinNormals;
     TArray<FVector> ScratchPartVerts;
@@ -749,6 +816,10 @@ private:
         float EntitiesXformMs = 0.0f;
         float EntitiesSkinMs = 0.0f;
         float EntitiesCreateMs = 0.0f;
+        float EntitiesLoopMs = 0.0f;
+        float EntitiesMissingMs = 0.0f;
+        float EntitiesTailMs = 0.0f;
+        int32 EntitiesMissingCount = 0;
         float LightsFxPtxMs = 0.0f;
         float OverlayMs = 0.0f;
         float BgfEvalMs = 0.0f;
